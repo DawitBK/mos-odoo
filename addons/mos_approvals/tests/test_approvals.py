@@ -139,6 +139,13 @@ class TestApprovals(TransactionCase):
         with self.assertRaises(AccessError):
             self._step(po, stand_in).action_approve()
 
+    def _escalate(self, step):
+        self.env.flush_all()  # a pending due date would otherwise be written over the one set here
+        self.env.cr.execute('UPDATE mos_approval_step SET due_at = %s WHERE id = %s', [fields.Datetime.now() - timedelta(hours=1), step.id])
+        self.env.invalidate_all()
+        self.env['mos.approval.step']._cron_escalate()
+        self.assertTrue(step.sudo().escalated)
+
     def test_a_delegation_does_not_get_round_segregation_of_duties(self):
         """The person who raised the order, and the one who approved the stage before, stay excluded when somebody hands them his approvals."""
         both = new_test_user(self.env, login='ap_stage1', groups='mos_approvals.group_mos_dept_manager')
@@ -149,12 +156,12 @@ class TestApprovals(TransactionCase):
         # Submitted by a colleague: the buyer created the order but is not its requester.
         colleague = new_test_user(self.env, login='ap_colleague', groups='purchase.group_purchase_user,mos_core.group_mos_user')
         po.with_user(colleague).action_mos_submit_approval()
-        step = po.mos_approval_request_id.step_ids[0]
+        step = po.sudo().mos_approval_request_id.step_ids[0]
         self.assertNotIn(self.buyer, step.eligible_user_ids)
         with self.assertRaises(AccessError):
             step.with_user(self.buyer).action_approve('my own order')
         step.with_user(both).action_approve('first stage')
-        second = po.mos_approval_request_id.step_ids[1]
+        second = po.sudo().mos_approval_request_id.step_ids[1]
         self.assertNotIn(both, second.eligible_user_ids)
         with self.assertRaises(AccessError):
             second.with_user(both).action_approve('second stage, for finance')
@@ -166,11 +173,9 @@ class TestApprovals(TransactionCase):
         colleague = new_test_user(self.env, login='ap_colleague2', groups='purchase.group_purchase_user,mos_core.group_mos_user')
         po = self._po(80000)
         po.with_user(colleague).action_mos_submit_approval()
-        self._step(po, self.dept1).action_approve()
-        step = po.mos_approval_request_id.step_ids[1]
-        self.env.cr.execute('UPDATE mos_approval_step SET due_at = %s WHERE id = %s', [fields.Datetime.now() - timedelta(hours=1), step.id])
-        step.invalidate_recordset()
-        self.env['mos.approval.step']._cron_escalate()
+        self._step(po.sudo(), self.dept1).action_approve()
+        step = po.sudo().mos_approval_request_id.step_ids[1]
+        self._escalate(step)
         self.assertNotIn(self.buyer, step.eligible_user_ids)
         with self.assertRaises(AccessError):
             step.with_user(self.buyer).action_approve()
@@ -178,11 +183,9 @@ class TestApprovals(TransactionCase):
     def test_a_delegation_made_after_escalation_keeps_the_fallback_role(self):
         po = self._po(80000)
         po.action_mos_submit_approval()
-        self._step(po, self.dept1).action_approve()
-        step = po.mos_approval_request_id.step_ids[1]
-        self.env.cr.execute('UPDATE mos_approval_step SET due_at = %s WHERE id = %s', [fields.Datetime.now() - timedelta(hours=1), step.id])
-        step.invalidate_recordset()
-        self.env['mos.approval.step']._cron_escalate()
+        self._step(po.sudo(), self.dept1).action_approve()
+        step = po.sudo().mos_approval_request_id.step_ids[1]
+        self._escalate(step)
         self.env['mos.approval.delegation'].with_user(self.dept1).create({'delegate_id': self.dept2.id, 'date_to': fields.Datetime.now() + timedelta(days=1)})
         self.assertIn(self.gm, step.eligible_user_ids)
 
