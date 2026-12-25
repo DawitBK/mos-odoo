@@ -139,6 +139,95 @@ class TestApprovals(TransactionCase):
         with self.assertRaises(AccessError):
             self._step(po, stand_in).action_approve()
 
+    def test_a_delegation_does_not_get_round_segregation_of_duties(self):
+        """The person who raised the order, and the one who approved the stage before, stay excluded when somebody hands them his approvals."""
+        both = new_test_user(self.env, login='ap_stage1', groups='mos_approvals.group_mos_dept_manager')
+        for user in (self.buyer, both):
+            self.env['mos.approval.delegation'].with_user(self.fin).create({'delegate_id': user.id, 'date_to': fields.Datetime.now() + timedelta(days=3)})
+        self.env['mos.approval.delegation'].with_user(self.dept1).create({'delegate_id': self.buyer.id, 'date_to': fields.Datetime.now() + timedelta(days=3)})
+        po = self._po(80000)
+        # Submitted by a colleague: the buyer created the order but is not its requester.
+        colleague = new_test_user(self.env, login='ap_colleague', groups='purchase.group_purchase_user,mos_core.group_mos_user')
+        po.with_user(colleague).action_mos_submit_approval()
+        step = po.mos_approval_request_id.step_ids[0]
+        self.assertNotIn(self.buyer, step.eligible_user_ids)
+        with self.assertRaises(AccessError):
+            step.with_user(self.buyer).action_approve('my own order')
+        step.with_user(both).action_approve('first stage')
+        second = po.mos_approval_request_id.step_ids[1]
+        self.assertNotIn(both, second.eligible_user_ids)
+        with self.assertRaises(AccessError):
+            second.with_user(both).action_approve('second stage, for finance')
+        second.with_user(self.fin).action_approve()
+        self.assertEqual(po.mos_approval_state, 'approved')
+
+    def test_escalation_does_not_reach_the_creator_of_the_document(self):
+        self.buyer.group_ids += self.env.ref('mos_approvals.group_mos_general_manager')
+        colleague = new_test_user(self.env, login='ap_colleague2', groups='purchase.group_purchase_user,mos_core.group_mos_user')
+        po = self._po(80000)
+        po.with_user(colleague).action_mos_submit_approval()
+        self._step(po, self.dept1).action_approve()
+        step = po.mos_approval_request_id.step_ids[1]
+        self.env.cr.execute('UPDATE mos_approval_step SET due_at = %s WHERE id = %s', [fields.Datetime.now() - timedelta(hours=1), step.id])
+        step.invalidate_recordset()
+        self.env['mos.approval.step']._cron_escalate()
+        self.assertNotIn(self.buyer, step.eligible_user_ids)
+        with self.assertRaises(AccessError):
+            step.with_user(self.buyer).action_approve()
+
+    def test_a_delegation_made_after_escalation_keeps_the_fallback_role(self):
+        po = self._po(80000)
+        po.action_mos_submit_approval()
+        self._step(po, self.dept1).action_approve()
+        step = po.mos_approval_request_id.step_ids[1]
+        self.env.cr.execute('UPDATE mos_approval_step SET due_at = %s WHERE id = %s', [fields.Datetime.now() - timedelta(hours=1), step.id])
+        step.invalidate_recordset()
+        self.env['mos.approval.step']._cron_escalate()
+        self.env['mos.approval.delegation'].with_user(self.dept1).create({'delegate_id': self.dept2.id, 'date_to': fields.Datetime.now() + timedelta(days=1)})
+        self.assertIn(self.gm, step.eligible_user_ids)
+
+    def _approved(self, amount):
+        po = self._po(amount)
+        po.action_mos_submit_approval()
+        self._step(po, self.dept1).action_approve()
+        self.assertEqual(po.mos_approval_state, 'approved')
+        return po
+
+    def test_an_approval_covers_only_what_was_approved(self):
+        """Approve a small order, then raise its price, add a line or change the supplier: each has to be approved again."""
+        other = self.env['res.partner'].create({'name': 'Other Grain Co', 'supplier_rank': 1})
+        changes = (
+            lambda po: po.order_line.write({'price_unit': 40000}),
+            lambda po: po.write({'order_line': [Command.create({'product_id': self.product.id, 'product_qty': 1, 'price_unit': 5})]}),
+            lambda po: po.write({'partner_id': other.id}),
+            lambda po: po.order_line.write({'price_unit': 10}),
+        )
+        for change in changes:
+            po = self._approved(20000)
+            change(po.with_user(self.buyer))
+            with self.assertRaisesRegex(UserError, 'approv'):
+                po.with_user(self.buyer).button_confirm()
+        unchanged = self._approved(20000)
+        unchanged.order_line.write({'price_unit': 20000, 'name': 'Wheat, delivered'})
+        unchanged.with_user(self.buyer).button_confirm()
+        self.assertEqual(unchanged.state, 'purchase')
+
+    def test_the_lines_of_a_waiting_order_are_locked_too(self):
+        po = self._po(10000)
+        po.action_mos_submit_approval()
+        with self.assertRaises(UserError):
+            po.order_line.with_user(self.buyer).write({'price_unit': 1})
+        with self.assertRaises(UserError):
+            self.env['purchase.order.line'].with_user(self.buyer).create({'order_id': po.id, 'product_id': self.product.id, 'product_qty': 1, 'price_unit': 1})
+
+    def test_an_approval_does_not_cover_a_higher_amount(self):
+        po = self._approved(20000)
+        po.mos_approval_request_id.invalidate_recordset()
+        self.env.cr.execute('UPDATE mos_approval_request SET amount = 100 WHERE id = %s', [po.mos_approval_request_id.id])
+        po.mos_approval_request_id.invalidate_recordset()
+        with self.assertRaisesRegex(UserError, 'approved for'):
+            po.with_user(self.buyer).button_confirm()
+
     def test_overdue_step_escalates_to_the_fallback_role(self):
         po = self._po(80000)
         po.action_mos_submit_approval()
