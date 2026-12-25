@@ -3,39 +3,12 @@ from datetime import timedelta
 from odoo import Command, fields
 from odoo.exceptions import UserError
 from odoo.tests import tagged
-from odoo.tests.common import TransactionCase, new_test_user
+
+from .common import PayablesCommon
 
 
 @tagged('post_install', '-at_install')
-class TestPayables(TransactionCase):
-    @classmethod
-    def setUpClass(cls):
-        super().setUpClass()
-        env = cls.env
-        cls.clerk = new_test_user(env, login='pay_clerk', groups='mos_payables.group_mos_ap_clerk')
-        cls.cashier = new_test_user(env, login='pay_cashier', groups='mos_payables.group_mos_cashier')
-        cls.fin = new_test_user(env, login='pay_fin', groups='mos_approvals.group_mos_finance_manager')
-        cls.supplier = env['res.partner'].create({'name': 'Highland Union', 'supplier_rank': 1, 'mos_vat_pct': 15.0, 'mos_wht_pct': 2.0})
-        cls.product = env['product.product'].create(
-            {'name': 'Durum', 'type': 'consu', 'is_storable': True, 'uom_id': env.ref('uom.product_uom_kgm').id, 'standard_price': 10}
-        )
-        cls.account = env['mos.paying.account'].create({'name': 'Main bank', 'kind': 'bank'})
-
-    def _received_po(self, qty=40000, price=10.0, received=40000):
-        po = self.env['purchase.order'].create(
-            {'partner_id': self.supplier.id, 'order_line': [Command.create({'product_id': self.product.id, 'product_qty': qty, 'price_unit': price})]}
-        )
-        po.button_confirm()
-        picking = po.picking_ids
-        picking.move_ids.write({'quantity': received, 'picked': True})
-        picking.with_context(skip_backorder=True, picking_ids_not_to_backorder=picking.ids).button_validate()
-        return po
-
-    def _invoice(self, po, qty, price, ref='INV-001'):
-        return self.env['mos.supplier.invoice'].with_user(self.clerk).create(
-            {'supplier_id': self.supplier.id, 'supplier_ref': ref, 'purchase_id': po.id, 'product_id': self.product.id, 'qty': qty, 'unit_price': price}
-        )
-
+class TestPayables(PayablesCommon):
     def test_amounts_use_the_suppliers_tax_profile(self):
         inv = self._invoice(self._received_po(), 40000, 10.0)
         self.assertEqual(inv.net_amount, 400000.0)
@@ -86,11 +59,6 @@ class TestPayables(TransactionCase):
         with self.assertRaises(Exception):
             self._invoice(po, 1000, 10.0, ref='INV-001A')
 
-    def _payable(self, ref='INV-100', qty=40000):
-        inv = self._invoice(self._received_po(qty=qty, received=qty), qty, 10.0, ref=ref)
-        inv.action_match()
-        return inv
-
     def test_voucher_shows_gross_vat_withholding_and_net(self):
         inv = self._payable()
         voucher = self.env['mos.payment.voucher'].with_user(self.clerk).create({'supplier_id': self.supplier.id, 'line_ids': [Command.create({'invoice_id': inv.id})]})
@@ -128,7 +96,7 @@ class TestPayables(TransactionCase):
             self.env['mos.cheque.book'].create({'account_id': self.account.id, 'prefix': 'CH', 'first_no': 103, 'last_no': 110})  # overlaps
         book.leaf_ids.filtered(lambda l: l.number == 100).action_void('Spoiled')
         inv = self._payable(ref='INV-200', qty=10000)
-        voucher = self.env['mos.payment.voucher'].with_user(self.clerk).create({'supplier_id': self.supplier.id, 'line_ids': [Command.create({'invoice_id': inv.id})]})
+        voucher = self.env['mos.payment.voucher'].with_user(self.clerk).create({'supplier_id': self.supplier.id, 'method': 'cheque', 'line_ids': [Command.create({'invoice_id': inv.id})]})
         voucher.action_submit()
         pay = self.env['mos.payment'].with_user(self.cashier).create(
             {'voucher_id': voucher.id, 'amount': voucher.net_amount, 'account_id': self.account.id, 'method': 'cheque', 'cheque_book_id': book.id}
@@ -142,7 +110,7 @@ class TestPayables(TransactionCase):
     def _issued_leaf(self, ref):
         book = self.env['mos.cheque.book'].create({'account_id': self.account.id, 'prefix': ref, 'first_no': 1, 'last_no': 5})
         inv = self._payable(ref=f'INV-{ref}', qty=10000)
-        voucher = self.env['mos.payment.voucher'].with_user(self.clerk).create({'supplier_id': self.supplier.id, 'line_ids': [Command.create({'invoice_id': inv.id})]})
+        voucher = self.env['mos.payment.voucher'].with_user(self.clerk).create({'supplier_id': self.supplier.id, 'method': 'cheque', 'line_ids': [Command.create({'invoice_id': inv.id})]})
         voucher.action_submit()
         pay = self.env['mos.payment'].with_user(self.cashier).create(
             {'voucher_id': voucher.id, 'amount': voucher.net_amount, 'account_id': self.account.id, 'method': 'cheque', 'cheque_book_id': book.id}

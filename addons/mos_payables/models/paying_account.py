@@ -16,6 +16,8 @@ class MosPayingAccount(models.Model):
     kind = fields.Selection([('bank', 'Bank account'), ('cash', 'Cash box'), ('wallet', 'Mobile-money wallet')], required=True, default='bank')
     site_id = fields.Many2one('mos.site')
     active = fields.Boolean(default=True)
+    payment_limit = fields.Float(string='Largest payment', help='The most one payment may take from this account; zero means no limit. Meant for cash boxes.')
+    export_code = fields.Char(string='Export account code', help='The account of the external books this one is posted to. Empty uses the general bank or cash code of the account map.')
     paid_total = fields.Float(compute='_compute_paid', string='Paid out')
     book_ids = fields.One2many('mos.cheque.book', 'account_id', string='Cheque books')
 

@@ -21,6 +21,7 @@ class StockPicking(models.Model):
     _inherit = 'stock.picking'
 
     mos_warehouse_id = fields.Many2one('stock.warehouse', related='picking_type_id.warehouse_id', string='Warehouse')
+    mos_received_by_id = fields.Many2one('res.users', string='Received by', readonly=True, copy=False, help='Who posted the goods receipt. Segregation of duties reads it: this person cannot approve the payment (BR-AP-05).')
     mos_item_count = fields.Integer(compute='_compute_mos_totals', string='Total items')
     mos_ordered_totals = fields.Html(compute='_compute_mos_totals', sanitize=False, string='Total ordered quantity')
     mos_accepted_totals = fields.Html(compute='_compute_mos_totals', sanitize=False, string='Total accepted quantity')
@@ -62,3 +63,7 @@ class StockPicking(models.Model):
         for picking in self.filtered(lambda p: p.picking_type_code == 'incoming' and not p.user_id):
             picking.user_id = self.env.user
         return super().button_validate()
+
+    def _action_done(self):
+        self.filtered(lambda p: p.picking_type_code == 'incoming').mos_received_by_id = self.env.user
+        return super()._action_done()

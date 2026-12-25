@@ -76,6 +76,7 @@ by_supplier = {}
 for inv in payable[:cut]:
     by_supplier.setdefault(inv.supplier_id, env['mos.supplier.invoice'])
     by_supplier[inv.supplier_id] |= inv
+METHODS = ('transfer', 'cheque', 'transfer', 'wallet')
 vouchers = env['mos.payment.voucher']
 for supplier, invs in by_supplier.items():
     chunks = [invs[i:i + 3] for i in range(0, len(invs), 3)]
@@ -83,7 +84,7 @@ for supplier, invs in by_supplier.items():
         # Matching already drafted a voucher per invoice (the receipt started the payment); the clerk groups them instead.
         for auto in env['mos.payment.voucher.line'].search([('invoice_id', 'in', chunk.ids), ('live', '=', True)]).voucher_id:
             auto.action_cancel()
-        voucher = env['mos.payment.voucher'].with_user(apclerk).create({'supplier_id': supplier.id, 'line_ids': [Command.create({'invoice_id': i.id}) for i in chunk]})
+        voucher = env['mos.payment.voucher'].with_user(apclerk).create({'supplier_id': supplier.id, 'method': METHODS[len(vouchers) % len(METHODS)], 'line_ids': [Command.create({'invoice_id': i.id}) for i in chunk]})
         voucher.action_submit()
         if voucher.state == 'submitted':
             approve_all(voucher)
@@ -92,7 +93,7 @@ for n, voucher in enumerate(vouchers.sorted('id')):
     voucher = voucher.with_user(cashier)
     if voucher.state not in ('approved', 'partially_paid'):
         continue
-    method = ('transfer', 'cheque', 'transfer', 'wallet')[n % 4]
+    method = voucher.method  # approved with the voucher
     account = wallet if method == 'wallet' else bank
     vals = {'voucher_id': voucher.id, 'account_id': account.id, 'method': method, 'amount': voucher.remaining_amount}
     if method == 'cheque':

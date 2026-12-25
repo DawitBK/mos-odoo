@@ -331,6 +331,9 @@ class MosPayment(models.Model):
     reversal_ids = fields.One2many('mos.payment.reversal', 'payment_id')
     certificate_ids = fields.One2many('mos.wht.certificate', 'payment_id')
 
+    def _mos_standing(self, payments):
+        return super()._mos_standing(payments).filtered(lambda p: not p.reversal_ids)
+
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:
@@ -345,7 +348,7 @@ class MosPayment(models.Model):
             voucher = pay.voucher_id.sudo()
             share = (pay.amount / voucher.net_amount) if voucher.net_amount else 0.0
             self.env['mos.wht.certificate'].sudo().create(
-                {'payment_id': pay.id, 'supplier_id': pay.supplier_id.id, 'base_amount': round(voucher.gross_amount * share, 2), 'wht_amount': round(voucher.wht_amount * share, 2)}
+                {'payment_id': pay.id, 'supplier_id': pay.supplier_id.id, 'base_amount': round((voucher.gross_amount - voucher.vat_amount) * share, 2), 'wht_amount': round(voucher.wht_amount * share, 2)}
             )
         return payments
 

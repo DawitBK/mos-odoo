@@ -82,6 +82,7 @@
                                 <field name="product_id"/>
                                 <field name="ordered_qty" string="PO quantity"/>
                                 <field name="received_qty" string="GRN accepted"/>
+                                <field name="billed_before_qty" optional="show"/>
                                 <field name="qty" string="Invoice quantity"/>
                                 <field name="ordered_price" string="PO price"/>
                                 <field name="unit_price" string="Invoice price"/>
@@ -164,6 +165,7 @@
                         <div><label for="match_summary"/><field name="match_summary" widget="badge" decoration-success="match_summary == 'full'" decoration-warning="match_summary == 'variance'"/></div>
                         <div><label for="date" string="Request date"/><field name="date" readonly="state != 'draft'"/></div>
                         <div><label for="requester_id"/><field name="requester_id"/></div>
+                        <div><label for="method"/><field name="method" readonly="state != 'draft'" required="state == 'draft'"/></div>
                         <div><label for="mos_approval_state"/><field name="mos_approval_state" widget="badge" decoration-success="mos_approval_state == 'approved'" decoration-warning="mos_approval_state == 'pending'" decoration-danger="mos_approval_state == 'rejected'"/></div>
                         <div><label for="mos_approval_comment" string="Reviewer remarks"/><field name="mos_approval_comment"/></div>
                     </div>
@@ -290,6 +292,7 @@
                                 <div class="mos-fieldgrid">
                                     <div><label for="account_id" string="Paying account"/><field name="account_id" readonly="id" options="{'no_create': True, 'no_open': True}"/></div>
                                     <div invisible="method != 'cheque'"><label for="cheque_book_id"/><field name="cheque_book_id" readonly="id" required="method == 'cheque'" options="{'no_create': True, 'no_open': True}"/></div>
+                                    <div invisible="method != 'cheque'"><label for="cheque_date"/><field name="cheque_date" readonly="id"/></div>
                                     <div invisible="method != 'cheque' or not id"><label for="cheque_number"/><field name="cheque_number"/></div>
                                     <div invisible="method == 'cheque'"><label for="reference" string="Transaction reference"/><field name="reference" readonly="id"/></div>
                                 </div>
@@ -353,7 +356,7 @@
     <record id="view_mos_paying_account_list" model="ir.ui.view">
         <field name="name">mos.paying.account.list</field>
         <field name="model">mos.paying.account</field>
-        <field name="arch" type="xml"><list editable="bottom"><field name="name"/><field name="kind"/><field name="site_id"/><field name="paid_total"/></list></field>
+        <field name="arch" type="xml"><list editable="bottom"><field name="name"/><field name="kind"/><field name="site_id"/><field name="payment_limit"/><field name="export_code"/><field name="paid_total"/></list></field>
     </record>
     <record id="action_mos_paying_account" model="ir.actions.act_window">
         <field name="name">Paying accounts</field>
