@@ -5,6 +5,8 @@ from odoo.exceptions import UserError, ValidationError
 from odoo.tests import HttpCase, tagged
 from odoo.tests.common import TransactionCase, new_test_user
 
+EVIDENCE = 'c2lnbmVkIGRlbGl2ZXJ5IG5vdGU='  # base64 of a few words, standing for a scanned delivery note
+
 
 class CommercialSetup:
     @classmethod
@@ -165,7 +167,7 @@ class TestCommercial(CommercialSetup, TransactionCase):
         invoice = self._invoice(qty=1000.0, price=35.0)  # 35,000 + 15 % VAT
         self.assertEqual(invoice.balance, 40250.0)
         self.env['mos.approval.rule'].create({'doc_type': 'mos.credit.note', 'amount_from': 1000, 'group_id': self.env.ref('mos_approvals.group_mos_finance_manager').id})
-        note = self.env['mos.credit.note'].with_user(self.rep).create({'customer_id': self.customer.id, 'invoice_id': invoice.id, 'reason_id': reason.id, 'amount': 2300.0})
+        note = self.env['mos.credit.note'].with_user(self.rep).create({'customer_id': self.customer.id, 'invoice_id': invoice.id, 'reason_id': reason.id, 'amount': 2300.0, 'evidence': EVIDENCE})
         with self.assertRaises(UserError):
             note.with_user(self.rep).action_post()  # not approved
         note.with_user(self.rep).action_submit()
@@ -181,19 +183,87 @@ class TestCommercial(CommercialSetup, TransactionCase):
             note.write({'amount': 1})  # posted credit notes are final
         with self.assertRaises(ValidationError):
             self.env['mos.credit.note'].create({'customer_id': self.customer.id, 'reason_id': reason.id, 'amount': 0})
-        too_much = self.env['mos.credit.note'].create({'customer_id': self.customer.id, 'invoice_id': invoice.id, 'reason_id': reason.id, 'amount': 99999999.0})
+        too_much = self.env['mos.credit.note'].create({'customer_id': self.customer.id, 'invoice_id': invoice.id, 'reason_id': reason.id, 'amount': 99999999.0, 'evidence': EVIDENCE})
         with self.assertRaises(UserError):
             too_much.action_submit()
 
     def test_a_small_credit_note_needs_no_approval_but_not_the_authors_posting(self):
         reason = self.env['mos.reason'].create({'domain': 'credit', 'code': 'PRICE', 'name': 'Price correction'})
-        note = self.env['mos.credit.note'].with_user(self.rep).create({'customer_id': self.customer.id, 'invoice_id': self._invoice().id, 'reason_id': reason.id, 'amount': 100.0})
+        note = self.env['mos.credit.note'].with_user(self.rep).create({'customer_id': self.customer.id, 'invoice_id': self._invoice().id, 'reason_id': reason.id, 'amount': 100.0, 'evidence': EVIDENCE})
         note.with_user(self.rep).action_submit()
         self.assertEqual(note.state, 'approved')
         with self.assertRaises(UserError):
             note.with_user(self.rep).action_post()
         note.with_user(self.smgr).action_post()
         self.assertEqual(note.state, 'posted')
+
+    def test_a_credit_without_returned_goods_needs_its_evidence(self):
+        reason = self.env['mos.reason'].create({'domain': 'credit', 'code': 'EVI', 'name': 'Short delivery'})
+        note = self.env['mos.credit.note'].with_user(self.rep).create({'customer_id': self.customer.id, 'invoice_id': self._invoice().id, 'reason_id': reason.id, 'amount': 100.0})
+        with self.assertRaisesRegex(UserError, 'evidence'):
+            note.with_user(self.rep).action_submit()
+        note.with_user(self.rep).evidence = EVIDENCE
+        note.with_user(self.rep).action_submit()
+        with self.assertRaises(UserError):
+            note.with_user(self.rep).write({'amount': 5.0})  # what was submitted is what is decided
+
+    def test_credits_together_never_pass_the_invoice_and_a_paid_invoice_can_be_credited(self):
+        reason = self.env['mos.reason'].create({'domain': 'credit', 'code': 'SUM', 'name': 'Quality claim'})
+        invoice = self._invoice(qty=1000.0, price=10.0)  # 11,500 with VAT
+        self.env['mos.receipt'].create({'customer_id': self.customer.id, 'invoice_id': invoice.id, 'amount': 11500.0, 'method': 'transfer'})
+        self.assertEqual(invoice.balance, 0.0)
+
+        def note(amount):
+            return self.env['mos.credit.note'].with_user(self.rep).create({'customer_id': self.customer.id, 'invoice_id': invoice.id, 'reason_id': reason.id, 'amount': amount, 'evidence': EVIDENCE})
+
+        first = note(8000.0)
+        first.action_submit()
+        second = note(4000.0)
+        with self.assertRaises(UserError):
+            second.action_submit()  # 12,000 of 11,500
+        first.with_user(self.smgr).action_post()
+        self.assertEqual(invoice.balance, -8000.0, 'the customer is owed the money')
+
+    def test_a_credit_without_an_invoice_lowers_the_customers_balance(self):
+        reason = self.env['mos.reason'].create({'domain': 'credit', 'code': 'FREE', 'name': 'Goodwill'})
+        self._invoice(qty=1000.0, price=10.0)
+        note = self.env['mos.credit.note'].with_user(self.rep).create({'customer_id': self.customer.id, 'reason_id': reason.id, 'amount': 500.0, 'evidence': EVIDENCE})
+        note.action_submit()
+        note.with_user(self.smgr).action_post()
+        self.env.flush_all()
+        self.env.invalidate_all()
+        self.assertEqual(self.env['mos.customer.balance'].search([('customer_id', '=', self.customer.id)]).balance, 11000.0)
+
+    def test_a_reversed_receipt_is_not_on_the_statement(self):
+        invoice = self._invoice(qty=1000.0, price=10.0)
+        receipt = self.env['mos.receipt'].create({'customer_id': self.customer.id, 'invoice_id': invoice.id, 'amount': 5000.0, 'method': 'cheque'})
+        receipt.with_user(self.fin).action_reverse('Cheque bounced')
+        statement = self.env['mos.customer.statement'].create({'customer_id': self.customer.id, 'date_from': fields.Date.today(), 'date_to': fields.Date.today()})
+        statement.action_build()
+        self.assertEqual((statement.closing, len(statement.line_ids)), (11500.0, 1))
+
+    def test_an_accepted_low_price_does_not_cover_a_lower_one(self):
+        self._params(enforce_pricing=True, enforce_customer_approval=False)
+        self.env['mos.price.floor'].create({'product_id': self.flour.id, 'floor_price': 33.0})
+        order = self._order(price=31.0)
+        order.pricelist_id.sudo().write({'mos_state': 'approved'})
+        order.with_user(self.smgr).action_approve_prices('Market price fell')
+        order.with_user(self.rep).order_line.price_unit = 20.0
+        self.assertFalse(order.mos_price_approved_by_id)
+        with self.assertRaises(UserError):
+            order.with_user(self.rep).action_confirm()
+
+    def test_returned_goods_can_be_downgraded_to_a_lower_product(self):
+        feed = self.env['product.product'].create({'name': 'Animal feed', 'type': 'consu', 'is_storable': True, 'uom_id': self.kg.id})
+        reason = self.env['mos.reason'].create({'domain': 'customer_return', 'code': 'WET', 'name': 'Wet bags'})
+        ret = self.env['mos.customer.return'].with_user(self.rep).create({'site_id': self.site.id, 'customer_id': self.customer.id, 'product_id': self.flour.id, 'qty': 300.0, 'reason_id': reason.id})
+        ret.with_user(self.store).action_receive()
+        with self.assertRaises(UserError):
+            ret.with_user(self.labmgr).action_decide('downgrade')  # to what?
+        ret.sudo().downgrade_product_id = feed
+        ret.with_user(self.labmgr).action_decide('downgrade', 'Damp but clean')
+        self.assertEqual(self._qty(self.stock), 0.0)
+        self.assertEqual(sum(self.env['stock.quant'].search([('product_id', '=', feed.id), ('location_id', '=', self.stock.id)]).mapped('quantity')), 300.0)
 
     # -- returns ----------------------------------------------------------------------------------------------------
     def test_returned_goods_go_to_quarantine_then_restock_or_scrap(self):
@@ -231,7 +301,7 @@ class TestCommercial(CommercialSetup, TransactionCase):
         old = self._invoice(qty=100.0, price=35.0)
         old.sudo().write({'date': fields.Date.today() - timedelta(days=45)}) if False else None
         invoice = self._invoice(qty=1000.0, price=35.0)
-        note = self.env['mos.credit.note'].create({'customer_id': self.customer.id, 'invoice_id': invoice.id, 'reason_id': reason.id, 'amount': 1000.0})
+        note = self.env['mos.credit.note'].create({'customer_id': self.customer.id, 'invoice_id': invoice.id, 'reason_id': reason.id, 'amount': 1000.0, 'evidence': EVIDENCE})
         note.action_submit()
         note.with_user(self.smgr).action_post()
         statement = self.env['mos.customer.statement'].create({'customer_id': self.customer.id, 'date_from': fields.Date.today() - timedelta(days=10), 'date_to': fields.Date.today()})

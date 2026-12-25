@@ -192,6 +192,17 @@ class SaleOrder(models.Model):
 class SaleOrderLine(models.Model):
     _inherit = 'sale.order.line'
 
+    def write(self, vals):
+        if {'price_unit', 'discount', 'product_id'} & set(vals):  # what the manager accepted was the old price
+            self.order_id.filtered('mos_price_approved_by_id').sudo().write({'mos_price_approved_by_id': False})
+        return super().write(vals)
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        lines = super().create(vals_list)
+        lines.order_id.filtered('mos_price_approved_by_id').sudo().write({'mos_price_approved_by_id': False})
+        return lines
+
     mos_price_exception = fields.Boolean(compute='_compute_mos_price_exception', store=True)
 
     @api.depends('price_unit', 'discount', 'product_id')

@@ -28,7 +28,10 @@ class MosCustomerBalance(models.Model):
                 SELECT customer_id, balance AS open_amount, (CURRENT_DATE - date) AS age, gross_amount AS gross
                   FROM mos_customer_invoice
             ), adv AS (
-                SELECT customer_id, sum(amount) AS advances FROM mos_receipt WHERE invoice_id IS NULL AND state = 'posted' GROUP BY customer_id
+                SELECT customer_id, sum(amount) AS advances
+                  FROM (SELECT r.customer_id, r.amount - COALESCE((SELECT sum(a.amount) FROM mos_receipt_allocation a WHERE a.receipt_id = r.id), 0) AS amount
+                          FROM mos_receipt r WHERE r.invoice_id IS NULL AND r.state = 'posted' %s) loose
+                 GROUP BY customer_id
             ), per AS (
                 SELECT customer_id,
                        sum(gross) AS invoiced,
@@ -47,4 +50,9 @@ class MosCustomerBalance(models.Model):
                    COALESCE(per.c61, 0) AS days_61_90, COALESCE(per.c90, 0) AS over_90
               FROM per FULL JOIN adv ON adv.customer_id = per.customer_id
             """
+            % self._mos_loose_credits()
         )
+
+    def _mos_loose_credits(self):
+        """Extra SQL (UNION ALL of customer_id, amount) for money owed to the customer that no invoice carries."""
+        return ''

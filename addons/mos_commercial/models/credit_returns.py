@@ -22,6 +22,10 @@ class MosCreditNote(models.Model):
     _mos_final_states = ('posted', 'cancelled')
     _mos_editable_after_post = {'state', 'mos_approval_request_id', 'mos_approval_state', 'posted_by_id'}
 
+    def init(self):
+        super().init()
+        self.env['mos.customer.balance'].init()  # the balance counts credits given without an invoice, so it is rebuilt once this table exists
+
     name = fields.Char(readonly=True, copy=False, default='New')
     customer_id = fields.Many2one('res.partner', required=True)
     invoice_id = fields.Many2one('mos.customer.invoice', domain="[('customer_id', '=', customer_id)]")
@@ -29,6 +33,8 @@ class MosCreditNote(models.Model):
     amount = fields.Float(required=True)
     date = fields.Date(default=fields.Date.context_today)
     note = fields.Char()
+    evidence = fields.Binary(attachment=True, copy=False, help='For example the signed delivery note. Needed for a credit without returned goods (FR-SAL-018).')
+    evidence_name = fields.Char(copy=False)
     return_id = fields.Many2one('mos.customer.return', readonly=True)
     requested_by_id = fields.Many2one('res.users', default=lambda self: self.env.user, readonly=True)
     posted_by_id = fields.Many2one('res.users', readonly=True)
@@ -50,6 +56,22 @@ class MosCreditNote(models.Model):
                 raise ValidationError(self.env._('That invoice belongs to another customer.'))
         return super().create(vals_list)
 
+    def _mos_check_amount(self):
+        """All the credits of an invoice together never exceed what was invoiced. A paid invoice can still be credited: the customer is
+        then owed the money."""
+        self.ensure_one()
+        if not self.invoice_id:
+            return
+        others = self.sudo().search([('invoice_id', '=', self.invoice_id.id), ('id', '!=', self.id), ('state', 'in', ('pending', 'approved', 'posted'))])
+        left = round(self.invoice_id.gross_amount - sum(others.mapped('amount')), 2)
+        if self.amount > left + 0.005:
+            raise UserError(self.env._('The credit (%(credit)s) is more than the %(left)s of the invoice that is not yet credited.', credit=self.amount, left=left))
+
+    def write(self, vals):
+        if {'amount', 'invoice_id', 'customer_id'} & set(vals) and any(n.state != 'draft' for n in self):
+            raise UserError(self.env._('A submitted credit note cannot change. Cancel it and write a new one.'))
+        return super().write(vals)
+
     def _mos_approval_amount(self):
         self.ensure_one()
         return self.amount
@@ -68,8 +90,9 @@ class MosCreditNote(models.Model):
         for note in self:
             if note.state != 'draft':
                 raise UserError(self.env._('Only a draft credit note can be submitted.'))
-            if note.invoice_id and note.amount > note.invoice_id.balance + 0.005:
-                raise UserError(self.env._('The credit (%(credit)s) is more than the %(owed)s still owed on the invoice.', credit=note.amount, owed=note.invoice_id.balance))
+            note._mos_check_amount()
+            if not note.return_id and not note.evidence:
+                raise UserError(self.env._('Attach the evidence for this credit, for example the signed delivery note.'))
             if note._mos_approval_required():
                 note.action_mos_submit_approval()
                 note.write({'state': 'pending'})
@@ -80,6 +103,7 @@ class MosCreditNote(models.Model):
         for note in self:
             if note.state != 'approved':
                 raise UserError(self.env._('Only an approved credit note can be posted.'))
+            note._mos_check_amount()
             if note.requested_by_id == self.env.user and not note.mos_approval_request_id and not self.env.user.has_group('mos_core.group_mos_admin'):
                 raise UserError(self.env._('A credit note that needed no approval must be posted by someone other than its author.'))
             note.write({'name': self.env['ir.sequence'].next_by_code('mos.credit.note'), 'state': 'posted', 'posted_by_id': self.env.uid})
@@ -96,17 +120,27 @@ class MosCreditNote(models.Model):
             note.write({'state': 'cancelled'})
 
 
+class MosCustomerBalance(models.Model):
+    _inherit = 'mos.customer.balance'
+
+    def _mos_loose_credits(self):
+        # On a new database this view is first built before the credit note table exists; the credit note rebuilds it once the table is there.
+        self.env.cr.execute("SELECT to_regclass('mos_credit_note')")
+        if not self.env.cr.fetchone()[0]:
+            return super()._mos_loose_credits()
+        return super()._mos_loose_credits() + " UNION ALL SELECT customer_id, amount FROM mos_credit_note WHERE invoice_id IS NULL AND state = 'posted'"
+
+
 class MosCustomerInvoice(models.Model):
     _inherit = 'mos.customer.invoice'
 
     credit_note_ids = fields.One2many('mos.credit.note', 'invoice_id')
 
-    @api.depends('receipt_ids.amount', 'receipt_ids.state', 'gross_amount', 'credit_note_ids.amount', 'credit_note_ids.state')
+    @api.depends('credit_note_ids.amount', 'credit_note_ids.state')
     def _compute_paid(self):
+        super()._compute_paid()
         for inv in self:
-            credited = sum(inv.credit_note_ids.filtered(lambda c: c.state == 'posted').mapped('amount'))
-            inv.paid_amount = sum(inv.receipt_ids.filtered(lambda r: r.state == 'posted').mapped('amount'))
-            inv.balance = round(inv.gross_amount - inv.paid_amount - credited, 2)
+            inv.balance = round(inv.balance - sum(inv.credit_note_ids.filtered(lambda c: c.state == 'posted').mapped('amount')), 2)
 
 
 class MosReason(models.Model):
@@ -134,7 +168,8 @@ class MosCustomerReturn(models.Model):
     note = fields.Char()
     received_by_id = fields.Many2one('res.users', readonly=True)
     decided_by_id = fields.Many2one('res.users', readonly=True)
-    decision = fields.Selection([('restock', 'Restock'), ('scrap', 'Scrap')], readonly=True)
+    decision = fields.Selection([('restock', 'Restock'), ('downgrade', 'Downgrade to another product'), ('scrap', 'Scrap')], readonly=True)
+    downgrade_product_id = fields.Many2one('product.product', string='Downgrade to', domain="[('is_storable', '=', True), ('id', '!=', product_id)]", help='The lower product the goods are kept as, for example animal feed.')
     credit_note_id = fields.Many2one('mos.credit.note', readonly=True)
     state = fields.Selection([('draft', 'Announced'), ('received', 'In quarantine'), ('decided', 'Decided'), ('cancelled', 'Cancelled')], default='draft', required=True, readonly=True, tracking=True)
 
@@ -166,8 +201,8 @@ class MosCustomerReturn(models.Model):
         user = self.env.user
         if not _has(user, 'mos_lab.group_mos_lab_manager', 'mos_core.group_mos_admin'):
             raise UserError(self.env._('Only a lab manager can decide on returned goods.'))
-        if decision not in ('restock', 'scrap'):
-            raise UserError(self.env._('Choose restock or scrap.'))
+        if decision not in ('restock', 'downgrade', 'scrap'):
+            raise UserError(self.env._('Choose restock, downgrade or scrap.'))
         for ret in self:
             if ret.state != 'received':
                 raise UserError(self.env._('The goods must be in quarantine before a decision.'))
@@ -177,7 +212,12 @@ class MosCustomerReturn(models.Model):
             if decision == 'restock':
                 ret._move(ret.product_id, ret.qty, quarantine, ret.site_id.warehouse_id.lot_stock_id)
             else:
+                lower = ret.downgrade_product_id
+                if decision == 'downgrade' and (not lower or lower == ret.product_id or lower.uom_id != ret.product_id.uom_id):
+                    raise UserError(self.env._('Choose the product the goods are downgraded to, kept in the same unit.'))
                 ret._move(ret.product_id, ret.qty, quarantine, ret.product_id.property_stock_inventory)
+                if decision == 'downgrade':
+                    ret._move(lower, ret.qty, lower.property_stock_inventory, ret.site_id.warehouse_id.lot_stock_id)
             ret.write({'state': 'decided', 'decision': decision, 'decided_by_id': user.id})
             self.env['mos.audit.event'].record('customer_return_decided', ret, f'{ret.name}: {decision} {note}')
 
