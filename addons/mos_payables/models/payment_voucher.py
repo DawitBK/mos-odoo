@@ -17,6 +17,7 @@ class MosPaymentVoucher(models.Model):
     supplier_id = fields.Many2one('res.partner', required=True, domain="[('supplier_rank', '>', 0)]")
     line_ids = fields.One2many('mos.payment.voucher.line', 'voucher_id', string='Invoices')
     date = fields.Date(default=fields.Date.context_today)
+    method = fields.Selection([('transfer', 'Bank transfer'), ('cheque', 'Cheque'), ('cash', 'Cash'), ('wallet', 'Mobile money')], string='Payment method', help='How the money is to leave. It is part of what is approved: the payment must use the same method (FR-AP-007, 008).')
     gross_amount = fields.Float(compute='_compute_totals', store=True)
     vat_amount = fields.Float(compute='_compute_totals', store=True)
     wht_amount = fields.Float(compute='_compute_totals', store=True, string='Withheld')
@@ -73,7 +74,39 @@ class MosPaymentVoucher(models.Model):
         for vals in vals_list:
             if vals.get('name', 'New') == 'New':
                 vals['name'] = self.env['ir.sequence'].next_by_code('mos.payment.voucher')
+            vals.setdefault('method', 'transfer')
         return super().create(vals_list)
+
+    @api.model
+    def default_get(self, fields_list):
+        # Not a field default: that would also stamp a method on the vouchers approved before the field existed.
+        values = super().default_get(fields_list)
+        if 'method' in fields_list:
+            values.setdefault('method', 'transfer')
+        return values
+
+    def write(self, vals):
+        if {'method', 'supplier_id', 'line_ids'} & set(vals):
+            self._mos_check_draft()
+        return super().write(vals)
+
+    def _mos_check_draft(self):
+        if any(v.state != 'draft' for v in self):
+            raise UserError(self.env._('A submitted voucher cannot change. Cancel it and raise a new one, so that it is approved again.'))
+
+    def _mos_approval_excluded_users(self):
+        """Who may not approve this payment (BR-AP-05): whoever created a purchase order it pays, received the goods, or accepted a
+        variance on one of its invoices."""
+        self.ensure_one()
+        invoices = self.sudo().line_ids.invoice_id
+        orders = invoices.purchase_id
+        users = orders.create_uid | invoices.mos_approval_request_id.step_ids.decided_by_id
+        return users | self._mos_receivers(orders)
+
+    def _mos_receivers(self, orders):
+        """Who posted the goods receipts of these orders (a receipt older than the field falls back to its responsible officer)."""
+        receipts = orders.picking_ids.filtered(lambda p: p.picking_type_id.code == 'incoming' and p.state == 'done')
+        return self.env['res.users'].union(*(p.mos_received_by_id or p.user_id for p in receipts))
 
     # -- the approval chain: gross amount, matrix by amount band ---------------------------------------------------
     def _mos_doc_type(self):
@@ -158,6 +191,20 @@ class MosPaymentVoucherLine(models.Model):
     def _paying_allocations(self):
         """The part of the payments that stands: a model that can void a payment narrows this."""
         return self.allocation_ids
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        self.env['mos.payment.voucher'].browse({vals['voucher_id'] for vals in vals_list if vals.get('voucher_id')})._mos_check_draft()
+        return super().create(vals_list)
+
+    def write(self, vals):
+        if {'voucher_id', 'invoice_id'} & set(vals):
+            self.voucher_id._mos_check_draft()
+        return super().write(vals)
+
+    def unlink(self):
+        self.voucher_id._mos_check_draft()
+        return super().unlink()
 
     @api.depends('allocation_ids.amount', 'net')
     def _compute_paid(self):

@@ -124,6 +124,43 @@ class TestFinancePlus(TransactionCase):
         grni.action_build()
         self.assertGreaterEqual(grni.received_total, 600000.0)
 
+    def test_a_reversed_payment_is_owed_again_on_the_statement(self):
+        voucher, invoice = self._approved_voucher('S-2', qty=10000.0)
+        payment = self.env['mos.payment'].with_user(self.cashier).create({'voucher_id': voucher.id, 'amount': 50000.0, 'account_id': self.account.id, 'reference': 'FT-9'})
+        self.env['mos.payment.reversal'].with_user(self.fin).create({'payment_id': payment.id, 'reason': 'Paid the wrong account'})
+        statement = self.env['mos.supplier.statement'].create({'supplier_id': self.supplier.id, 'date_from': fields.Date.today() - timedelta(days=5), 'date_to': fields.Date.today()})
+        statement.action_build()
+        self.env.flush_all()
+        self.env.invalidate_all()
+        balance = self.env['mos.supplier.balance'].search([('supplier_id', '=', self.supplier.id)]).balance
+        self.assertEqual((statement.closing, balance), (invoice.payable_amount, invoice.payable_amount), 'the statement and the ledger agree (FR-AP-009)')
+        again = self.env['mos.payment'].with_user(self.cashier).create({'voucher_id': voucher.id, 'amount': 50000.0, 'account_id': self.account.id, 'reference': 'FT-9'})
+        self.assertTrue(again, 'the reference of a reversed payment is free again')
+
+    def test_grni_counts_each_item_of_an_invoice_once(self):
+        maize = self.env['product.product'].create({'name': 'Finance maize', 'type': 'consu', 'is_storable': True, 'uom_id': self.wheat.uom_id.id, 'standard_price': 5.0})
+        order = self.env['purchase.order'].create(
+            {'partner_id': self.supplier.id, 'order_line': [Command.create({'product_id': self.wheat.id, 'product_qty': 100, 'price_unit': 20.0}), Command.create({'product_id': maize.id, 'product_qty': 100, 'price_unit': 5.0})]}
+        )
+        order.button_confirm()
+        order.picking_ids.move_ids.write({'quantity': 100, 'picked': True})
+        order.picking_ids.button_validate()
+        invoice = self.env['mos.supplier.invoice'].with_user(self.apclerk).create(
+            {'supplier_id': self.supplier.id, 'supplier_ref': 'TWO-ITEMS', 'purchase_id': order.id, 'line_ids': [Command.create({'product_id': self.wheat.id, 'qty': 100, 'unit_price': 20.0}), Command.create({'product_id': maize.id, 'qty': 40, 'unit_price': 5.0})]}
+        )
+        invoice.action_match()
+        grni = self.env['mos.grni'].create({})
+        grni.action_build()
+        rows = {r.product_id: r for r in grni.line_ids.filtered(lambda l: l.order_id == order)}
+        self.assertEqual((rows[self.wheat].invoiced_value, rows[self.wheat].grni_value, rows[self.wheat].unreceived_value), (2000.0, 0.0, 0.0))
+        self.assertEqual((rows[maize].invoiced_value, rows[maize].grni_value), (200.0, 300.0))
+
+    def test_the_certificate_states_the_amount_the_rate_applies_to(self):
+        voucher, invoice = self._approved_voucher('C-1', qty=10000.0)
+        payment = self.env['mos.payment'].with_user(self.cashier).create({'voucher_id': voucher.id, 'amount': voucher.net_amount, 'account_id': self.account.id})
+        certificate = payment.certificate_ids
+        self.assertEqual((certificate.base_amount, certificate.wht_amount), (200000.0, 4000.0), 'two percent of the net of VAT')
+
     # -- registers --------------------------------------------------------------------------------------------------------
     def test_vat_and_withholding_registers(self):
         voucher, invoice = self._approved_voucher('R-1', qty=10000.0)
@@ -204,7 +241,7 @@ class TestFinancePlus(TransactionCase):
         self.assertEqual(v1.state, 'paid')
         self.assertEqual(v2.state, 'approved')
         self.assertTrue(run.line_ids.filtered('include').payment_id)
-        self.assertEqual(run.line_ids.filtered('include').payment_id.reference, run.name)
+        self.assertEqual(run.line_ids.filtered('include').payment_id.reference, f'{run.name}/{v1.name}')
         # the clerk who raised vouchers cannot be the one who pays them: the whole run stops
         both = new_test_user(self.env, login='fpboth', groups='mos_payables.group_mos_ap_clerk,mos_payables.group_mos_cashier')
         both.mos_site_ids = [Command.set(self.site.ids)]

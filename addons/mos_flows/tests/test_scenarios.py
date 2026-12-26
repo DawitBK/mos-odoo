@@ -356,11 +356,12 @@ class TestScenarios(TransactionCase):
         visit.with_user(self.store).action_confirm_grn()
         at_order_price = self._invoice(order, 35000.0, ref='M-5')
         at_order_price.action_match()
-        self.assertEqual(at_order_price.match_state, 'exception', 'billing the full price for stock that lost 5 % of its price')
-        self.assertEqual(at_order_price.ordered_price, 19.0)
-        adjusted = self._invoice(order, 35000.0, price=19.0, ref='M-6')
-        adjusted.action_match()
-        self.assertEqual(adjusted.match_state, 'matched')
+        # billed at the order price: exactly the quality adjustment, so it matches and the difference is debited (FR-AP-005)
+        self.assertEqual((at_order_price.match_state, at_order_price.ordered_price), ('matched', 19.0))
+        self.assertEqual(at_order_price.debit_note_ids.amount, round(35000.0 * 1.0 * 1.15, 2))
+        again = self._invoice(order, 35000.0, price=19.0, ref='M-6')
+        again.action_match()
+        self.assertEqual(again.match_state, 'exception', 'the same goods cannot be billed twice (BR-AP-01)')
 
     def test_photo_pending_holds_matching_after_the_grace_period(self):
         order = self._order()

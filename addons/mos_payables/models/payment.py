@@ -31,6 +31,7 @@ class MosPayment(models.Model):
     cheque_book_id = fields.Many2one('mos.cheque.book', domain="[('account_id', '=', account_id)]")
     cheque_leaf_id = fields.Many2one('mos.cheque.leaf', readonly=True)
     cheque_number = fields.Char(related='cheque_leaf_id.full_number', store=True)
+    cheque_date = fields.Date(help='The date written on the cheque. It may be later than the payment date.')
     reference = fields.Char(help='Bank or wallet transaction reference.')
     state = fields.Selection([('posted', 'Posted')], default='posted', readonly=True)
     # what the screen shows around the amount
@@ -75,6 +76,34 @@ class MosPayment(models.Model):
             pay.approval_by = ', '.join(steps.decided_by_id.mapped('name'))
             pay.approval_at = steps[-1:].decided_at
             pay.approval_comment = '\n'.join(comment for comment in steps.mapped('comment') if comment)
+
+    # The kind of account each way of paying leaves from (BR-AP-04).
+    _mos_method_kind = {'transfer': 'bank', 'cheque': 'bank', 'cash': 'cash', 'wallet': 'wallet'}
+
+    def _mos_check_method(self, voucher, vals):
+        """The method is the approved one, the account fits it, the cash box is within its limit and the bank reference is new."""
+        method = vals.get('method') or voucher.method or 'transfer'
+        vals['method'] = method
+        labels = dict(self._fields['method']._description_selection(self.env))
+        if voucher.method and method != voucher.method:
+            raise UserError(self.env._('%(voucher)s was approved for payment by %(method)s. To pay another way, cancel it and raise a new voucher.', voucher=voucher.name, method=labels[voucher.method]))
+        account = self.env['mos.paying.account'].browse(vals.get('account_id'))
+        if account.kind != self._mos_method_kind[method]:
+            raise UserError(self.env._('%(account)s cannot be used for payment by %(method)s.', account=account.name, method=labels[method]))
+        if account.payment_limit and vals['amount'] > account.payment_limit + 0.005:
+            raise UserError(self.env._('%(account)s pays at most %(limit)s at a time.', account=account.name, limit=account.payment_limit))
+        reference = (vals.get('reference') or '').strip()
+        if reference and method != 'cash' and self._mos_standing(self.sudo().search([('account_id', '=', account.id), ('reference', '=ilike', reference.replace('\\', '\\\\').replace('%', r'\%').replace('_', r'\_'))])):
+            raise UserError(self.env._('The bank reference %(reference)s is already used on another payment from %(account)s.', reference=reference, account=account.name))
+
+    def _mos_standing(self, payments):
+        """The payments that count; a module that can reverse a payment leaves those out."""
+        return payments
+
+    @api.onchange('voucher_id')
+    def _onchange_voucher_method(self):
+        if self.voucher_id.method:
+            self.method = self.voucher_id.method
 
     @api.onchange('voucher_id')
     def _onchange_voucher_id(self):
@@ -127,6 +156,7 @@ class MosPayment(models.Model):
             vals['allocation_ids'] = self._allocation_commands(voucher, vals)
             if (vals.get('amount') or 0) <= 0 or vals['amount'] > voucher.remaining_amount + 0.005:
                 raise UserError(self.env._('The payment must be above zero and not more than the %s still owed.', voucher.remaining_amount))
+            self._mos_check_method(voucher, vals)
             uid = self.env.uid
             approvers = voucher.mos_approval_request_id.sudo().step_ids.mapped('decided_by_id')
             if uid == voucher.create_uid.id or uid in approvers.ids:
@@ -141,7 +171,7 @@ class MosPayment(models.Model):
         payments = super().create(vals_list)
         for pay in payments:
             if pay.cheque_leaf_id:
-                pay.cheque_leaf_id.sudo().write({'state': 'issued', 'payment_id': pay.id, 'issued_on': pay.date or fields.Date.context_today(pay)})
+                pay.cheque_leaf_id.sudo().write({'state': 'issued', 'payment_id': pay.id, 'issued_on': pay.cheque_date or pay.date or fields.Date.context_today(pay)})
             pay.voucher_id.invalidate_recordset(['paid_amount', 'remaining_amount'])
             pay.voucher_id._refresh_state()
             self.env['mos.audit.event'].record('payment_posted', pay, f'{pay.name}: {pay.amount} to {pay.supplier_id.name}')

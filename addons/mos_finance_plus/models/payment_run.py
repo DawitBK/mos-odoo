@@ -37,7 +37,7 @@ class MosPaymentRun(models.Model):
             if run.state != 'draft':
                 raise UserError(self.env._('Only a draft run can be proposed again.'))
             run.line_ids.unlink()
-            vouchers = self.env['mos.payment.voucher'].sudo().search([('state', 'in', ('approved', 'partially_paid'))], order='id')
+            vouchers = self.env['mos.payment.voucher'].sudo().search([('state', 'in', ('approved', 'partially_paid')), ('method', 'in', (run.method, False))], order='id')
             lines = [
                 {'run_id': run.id, 'voucher_id': v.id, 'amount': v.remaining_amount}
                 for v in vouchers
@@ -58,7 +58,7 @@ class MosPaymentRun(models.Model):
                 raise UserError(self.env._('Choose the cheque book for a cheque run.'))
             payments = self.env['mos.payment']
             for line in chosen:
-                vals = {'voucher_id': line.voucher_id.id, 'amount': min(line.amount, line.voucher_id.remaining_amount), 'account_id': run.account_id.id, 'method': run.method, 'date': run.date, 'reference': run.name}
+                vals = {'voucher_id': line.voucher_id.id, 'amount': min(line.amount, line.voucher_id.remaining_amount), 'account_id': run.account_id.id, 'method': run.method, 'date': run.date, 'reference': f'{run.name}/{line.voucher_id.name}'}
                 if run.method == 'cheque':
                     vals['cheque_book_id'] = run.cheque_book_id.id
                 try:

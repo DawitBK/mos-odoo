@@ -23,7 +23,7 @@ class MosSupplierStatement(models.TransientModel):
         Invoice, Note, Payment = (self.env[m].sudo() for m in ('mos.supplier.invoice', 'mos.debit.note', 'mos.payment'))
         invoices = Invoice.search([('supplier_id', '=', supplier.id), ('state', 'not in', ('draft', 'cancelled'))])
         notes = Note.search([('supplier_id', '=', supplier.id)])
-        payments = Payment.search([('supplier_id', '=', supplier.id)])
+        payments = Payment._mos_standing(Payment.search([('supplier_id', '=', supplier.id)]))  # a reversed payment never settled anything
         gross = lambda inv: inv.payable_amount + sum(inv.debit_note_ids.mapped('amount'))  # the invoice before its debit notes
         opening = (
             sum(gross(i) for i in invoices if i.invoice_date < self.date_from)
@@ -87,7 +87,8 @@ class MosGrni(models.TransientModel):
                 invoices = self.env['mos.supplier.invoice'].sudo().search(
                     [('purchase_id', '=', order.id), ('line_ids.product_id', '=', line.product_id.id), ('state', 'not in', ('draft', 'cancelled')), ('invoice_date', '<=', self.as_of)]
                 )
-                invoiced_qty = sum(invoices.line_ids.filtered(lambda l: l.product_id == line.product_id).mapped('qty'))
+                billed = invoices.line_ids.filtered(lambda l: l.product_id == line.product_id)  # an invoice may bill several items
+                invoiced_qty = sum(billed.mapped('qty')) - sum(billed.mapped('debited_qty'))
                 if not received_qty and not invoiced_qty:
                     continue
                 price = line.price_unit
@@ -100,7 +101,7 @@ class MosGrni(models.TransientModel):
                         'received_qty': received_qty,
                         'invoiced_qty': invoiced_qty,
                         'received_value': round(received_qty * price, 2),
-                        'invoiced_value': round(sum(invoices.mapped('net_amount')), 2),
+                        'invoiced_value': round(sum((l.qty - l.debited_qty) * l.unit_price for l in billed), 2),
                     }
                 )
         self.env['mos.grni.line'].create(rows)
