@@ -13,6 +13,7 @@
         'views/mos_gate_views.xml',
         'views/mos_gate_control_views.xml',
         'views/mos_parity_views.xml',
+        'views/mos_date_site_filters.xml',
     ],
     'installable': True,
 }

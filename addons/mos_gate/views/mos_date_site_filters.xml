@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_mos_gate_report_date_site_search" model="ir.ui.view">
+        <field name="name">mos.gate.report.search.date.site</field>
+        <field name="model">mos.gate.report</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="site_id"/><filter name="period" string="Period" date="day"/>
+            </search>
+        </field>
+    </record>
+</odoo>

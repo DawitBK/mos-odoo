@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_mos_opening_balance_list" model="ir.ui.view">
+        <field name="name">mos.opening.balance.list</field>
+        <field name="model">mos.opening.balance</field>
+        <field name="arch" type="xml">
+            <list editable="bottom" decoration-muted="state == 'posted'">
+                <header>
+                    <button name="action_post" type="object" string="Post" groups="mos_approvals.group_mos_finance_manager,mos_core.group_mos_admin"/>
+                </header>
+                <field name="side" readonly="state == 'posted'"/>
+                <field name="partner_id" readonly="state == 'posted'"/>
+                <field name="reference" readonly="state == 'posted'"/>
+                <field name="date" readonly="state == 'posted'"/>
+                <field name="amount" sum="Total" readonly="state == 'posted'"/>
+                <field name="state" widget="badge"/>
+            </list>
+        </field>
+    </record>
+    <record id="action_mos_opening_balance" model="ir.actions.act_window">
+        <field name="name">Opening balances</field>
+        <field name="res_model">mos.opening.balance</field>
+        <field name="view_mode">list</field>
+    </record>
+    <menuitem id="menu_mos_opening_balance" name="Opening balances" parent="mos_payables.menu_mos_payables" action="action_mos_opening_balance" sequence="90" groups="mos_approvals.group_mos_finance_manager,mos_core.group_mos_admin,mos_payables.group_mos_ap_clerk"/>
+</odoo>

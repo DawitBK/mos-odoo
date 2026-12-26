@@ -80,6 +80,13 @@ Sign-in through the identity provider: `tools/register-sso-client.mjs` registers
 four `mos_auth_oidc.*` system parameters (issuer, client id, client secret, optional redirect URI) and enable the
 "SSO" provider under Settings, Users, OAuth providers.
 
+## Opening balances
+
+Payables, Opening balances: one line per unpaid supplier or customer invoice at go-live (side, partner, invoice number, date, unpaid
+amount). Load the file with the standard Import; its Test button is the dry run and a file loads completely or not at all. The finance
+manager then selects the lines and presses Post. They are aged and paid like any invoice and stay out of the VAT register, the journal
+export and the sales figures. A posted line cannot be changed or deleted.
+
 ## Backup and restore test
 
 ```powershell

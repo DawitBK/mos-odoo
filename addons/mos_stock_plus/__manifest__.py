@@ -10,6 +10,7 @@
         'data/mos_stock_plus_data.xml',
         'views/mos_stock_plus_views.xml',
         'views/mos_parity_views.xml',
+        'views/mos_date_site_filters.xml',
     ],
     'installable': True,
 }

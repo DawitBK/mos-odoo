@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_mos_lot_expiry_date_site_search" model="ir.ui.view">
+        <field name="name">mos.lot.expiry.search.date.site</field>
+        <field name="model">mos.lot.expiry</field>
+        <field name="arch" type="xml">
+            <search>
+                <filter name="period" string="Period" date="expiry"/>
+            </search>
+        </field>
+    </record>
+</odoo>

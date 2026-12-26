@@ -10,6 +10,7 @@
         'security/ir.access.csv',
         'data/mos_platform_plus_data.xml',
         'views/mos_platform_plus_views.xml',
+        'views/mos_date_site_filters.xml',
     ],
     'assets': {'web.assets_backend': ['mos_platform_plus/static/src/js/operation_unit.js']},
     'installable': True,

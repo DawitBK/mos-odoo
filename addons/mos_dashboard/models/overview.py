@@ -89,7 +89,7 @@ class MosOverview(models.TransientModel):
 
         supplier_rows = self.env['mos.supplier.balance'].sudo().search([])
         customer_rows = self.env['mos.customer.balance'].sudo().search([])
-        month_invoices = self.env['mos.customer.invoice'].search([('date', '>=', month_start)])
+        month_invoices = self.env['mos.customer.invoice'].search([('date', '>=', month_start), ('mos_opening', '=', False)])
         waiting = self.env['mos.approval.step'].search_count([('state', '=', 'pending'), ('eligible_user_ids', 'in', self.env.uid)])
         for rec in self:
             rec.payable_total = sum(supplier_rows.mapped('balance'))

@@ -28,6 +28,7 @@ class MosCustomerInvoice(models.Model):
     date = fields.Date(default=fields.Date.context_today)
     fiscal_receipt_ref = fields.Char(string='Fiscal receipt no.', help='The number printed by the fiscal device or the tax authority\'s system.')
     state = fields.Selection([('posted', 'Posted')], default='posted', readonly=True)
+    mos_opening = fields.Boolean('Opening balance', readonly=True, copy=False, help='Owed at go-live; not a sale of this system.')
     receipt_ids = fields.One2many('mos.receipt', 'invoice_id')
     paid_amount = fields.Float(compute='_compute_paid', store=True)
     balance = fields.Float(compute='_compute_paid', store=True, string='Owed')

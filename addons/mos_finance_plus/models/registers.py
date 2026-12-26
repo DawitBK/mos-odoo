@@ -28,11 +28,12 @@ class MosVatRegister(models.Model):
                        i.name AS document, i.supplier_ref AS reference, i.net_amount, i.vat_amount,
                        COALESCE(i.self_billed, FALSE) AS self_billed
                   FROM mos_supplier_invoice i JOIN res_partner p ON p.id = i.supplier_id
-                 WHERE i.state NOT IN ('draft', 'cancelled')
+                 WHERE i.state NOT IN ('draft', 'cancelled') AND i.mos_opening IS NOT TRUE
                 UNION ALL
                 SELECT 1000000000 + c.id AS id, 'output' AS kind, c.date, c.customer_id AS partner_id, p.vat AS tin,
                        c.name AS document, c.fiscal_receipt_ref AS reference, c.net_amount, c.vat_amount, FALSE AS self_billed
                   FROM mos_customer_invoice c JOIN res_partner p ON p.id = c.customer_id
+                 WHERE c.mos_opening IS NOT TRUE
             )
             """
         )

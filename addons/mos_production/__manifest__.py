@@ -9,6 +9,7 @@
         'security/ir.access.csv',
         'data/mos_production_sequences.xml',
         'views/mos_production_views.xml',
+        'views/mos_date_site_filters.xml',
     ],
     'installable': True,
 }

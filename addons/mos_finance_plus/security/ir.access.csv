@@ -28,3 +28,6 @@ access_mos_payment_run_finance_manager,mos.payment.run: finance_manager,mos.paym
 access_mos_payment_run_line_user,mos.payment.run.line: user,mos.payment.run.line,mos_core.group_mos_user,r,
 access_mos_payment_run_line_cashier,mos.payment.run.line: cashier,mos.payment.run.line,mos_payables.group_mos_cashier,crud,
 access_mos_payment_run_line_finance_manager,mos.payment.run.line: finance_manager,mos.payment.run.line,mos_approvals.group_mos_finance_manager,crud,
+access_mos_opening_balance_clerk,mos.opening.balance: clerk,mos.opening.balance,mos_payables.group_mos_ap_clerk,cru,
+access_mos_opening_balance_finance,mos.opening.balance: finance,mos.opening.balance,mos_approvals.group_mos_finance_manager,crud,
+access_mos_opening_balance_admin,mos.opening.balance: admin,mos.opening.balance,mos_core.group_mos_admin,crud,

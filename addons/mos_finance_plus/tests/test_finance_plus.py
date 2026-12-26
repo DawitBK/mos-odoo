@@ -2,7 +2,7 @@ import base64
 from datetime import timedelta
 
 from odoo import Command, fields
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 from odoo.tests import tagged
 from odoo.tests.common import TransactionCase, new_test_user
 
@@ -220,3 +220,46 @@ class TestFinancePlus(TransactionCase):
             run.action_execute()  # already executed
         with self.assertRaises(UserError):
             self.env['mos.payment.run'].create({'account_id': self.account.id, 'method': 'cheque'}).action_execute()
+
+    def test_opening_balances_are_owed_and_paid_like_invoices_but_are_not_purchases_or_sales(self):
+        supplier = self.env['res.partner'].create({'name': 'Old Grain', 'supplier_rank': 1})
+        customer = self.env['res.partner'].create({'name': 'Old Bakery', 'customer_rank': 1})
+        old = fields.Date.today() - timedelta(days=200)
+        Balance = self.env['mos.opening.balance']
+        lines = Balance.with_user(self.apclerk).create(
+            [{'side': 'supplier', 'partner_id': supplier.id, 'reference': 'OLD-1', 'date': old, 'amount': 5000.0}, {'side': 'customer', 'partner_id': customer.id, 'reference': 'S-9', 'date': old, 'amount': 700.0}]
+        )
+        with self.assertRaises(UserError):
+            lines.with_user(self.apclerk).action_post()
+        lines.with_user(self.fin).action_post()
+        lines.with_user(self.fin).action_post()  # a second press adds nothing
+        invoice = lines[0].supplier_invoice_id
+        self.assertEqual((invoice.state, invoice.payable_amount, invoice.amount_due, invoice.purchase_id.id), ('payable', 5000.0, 5000.0, False))
+        self.assertEqual((lines[1].customer_invoice_id.name, lines[1].customer_invoice_id.balance), ('OB-S-9', 700.0))
+        self.env.flush_all()
+        aged = self.env['mos.supplier.balance'].search([('supplier_id', '=', supplier.id)])
+        self.assertEqual((aged.balance, aged.over_90), (5000.0, 5000.0))
+        self.assertEqual(self.env['mos.customer.balance'].search([('customer_id', '=', customer.id)]).over_90, 700.0)
+        self.assertFalse(self.env['mos.vat.register'].search([('partner_id', 'in', (supplier | customer).ids)]))
+        voucher = self.env['mos.payment.voucher'].with_user(self.apclerk).create({'supplier_id': supplier.id, 'line_ids': [Command.create({'invoice_id': invoice.id})]})
+        voucher.action_submit()
+        account = self.env['mos.paying.account'].create({'name': 'Opening bank', 'kind': 'bank'})
+        self.env['mos.payment'].with_user(self.cashier).create({'voucher_id': voucher.id, 'amount': 5000.0, 'account_id': account.id})
+        self.assertEqual((voucher.state, invoice.state), ('paid', 'paid'))
+        with self.assertRaises(UserError):
+            lines[0].with_user(self.fin).write({'amount': 1.0})
+        with self.assertRaises(UserError):
+            lines.with_user(self.fin).unlink()
+
+    def test_an_opening_file_loads_completely_or_not_at_all(self):
+        self.env['res.partner'].create({'name': 'Import Grain', 'supplier_rank': 1})
+        fields_ = ['side', 'partner_id', 'reference', 'date', 'amount']
+        good = ['We owe the supplier', 'Import Grain', 'A-1', '2026-01-10', '100']
+        bad = ['We owe the supplier', 'Import Grain', 'A-2', '2026-01-10', '-5']
+        result = self.env['mos.opening.balance'].load(fields_, [good, bad])
+        self.assertTrue(result['messages'])
+        self.assertFalse(self.env['mos.opening.balance'].search([('reference', 'in', ('A-1', 'A-2'))]))
+        self.assertFalse(self.env['mos.opening.balance'].load(fields_, [good])['messages'])
+        with self.assertRaises(ValidationError):
+            self.env['mos.supplier.invoice'].create({'supplier_id': self.env['res.partner'].search([('name', '=', 'Import Grain')]).id, 'supplier_ref': 'NO-ORDER', 'line_ids': [Command.create({'product_id': self.env.ref('mos_finance_plus.product_opening_balance').id, 'qty': 1, 'unit_price': 1})]})
+
