@@ -13,6 +13,7 @@ PLUMBING_PREFIXES = ('message_', 'activity_', 'my_activity', 'website_message')
 
 # Stored fields of a model with its own form that no screen shows, and why that is right. Anything else hidden fails the test.
 EXCEPTIONS = {
+    'mos.credit.note': {'evidence_name': 'the file name of the evidence, shown by the file field itself'},
     'mos.cycle.count': {
         'review_required': 'decides whether the review step is shown; the person sees the step, not the flag',
         'hide_book': 'hides the book quantity during a blind count; it is the screen behaviour itself',

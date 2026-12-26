@@ -116,6 +116,7 @@
                             <field name="sale_id" readonly="1"/>
                             <field name="delivery_id" readonly="1"/>
                             <field name="date" readonly="1"/>
+                            <field name="due_date"/>
                             <field name="fiscal_receipt_ref"/>
                         </group>
                         <group>
@@ -130,6 +131,7 @@
                         </group>
                     </group>
                     <field name="receipt_ids"><list><field name="name"/><field name="date"/><field name="method"/><field name="amount"/></list></field>
+                    <field name="allocation_ids" readonly="1" invisible="not allocation_ids"><list><field name="receipt_id"/><field name="date"/><field name="amount" sum="Total"/></list></field>
                 </sheet>
                 <chatter/>
             </form>
