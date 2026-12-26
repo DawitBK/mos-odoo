@@ -80,6 +80,13 @@ Sign-in through the identity provider: `tools/register-sso-client.mjs` registers
 four `mos_auth_oidc.*` system parameters (issuer, client id, client secret, optional redirect URI) and enable the
 "SSO" provider under Settings, Users, OAuth providers.
 
+## Load
+
+`tools/load_test.py` (run in the Odoo shell on a scratch copy) loads a year of trucks and times the screens' server calls. Volume is an
+assumption until the client's figures are known: 60 trucks a day, 300 days. Measured on 2026-12-26 on a development laptop with 18,107 visits,
+17,575 weigh tickets and 17,570 inspections (median of five): gate, weighbridge and lab lists 2 to 8 ms; home 50 to 100 ms; mill overview 37 ms;
+approvals dashboard 13 ms. Browser rendering, the network, several people at once and stock moves at this volume are not measured.
+
 ## Backup and restore test
 
 ```powershell
