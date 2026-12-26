@@ -43,6 +43,8 @@
                             <div><label for="currency_id" string="Currency"/><field name="currency_id" readonly="1"/></div>
                             <div><label for="vat_pct"/><field name="vat_pct" readonly="state != 'draft'"/></div>
                             <div><label for="wht_pct"/><field name="wht_pct" readonly="state != 'draft'"/></div>
+                            <div><label for="wht_threshold"/><field name="wht_threshold"/></div>
+                            <div invisible="not cancelled_on"><label for="cancelled_on"/><field name="cancelled_on"/></div>
                         </div>
                     </div>
                     <div class="mos-section">
