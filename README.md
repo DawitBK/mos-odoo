@@ -126,6 +126,8 @@ Run it after `tools/provision.mjs` and the older `seed_*.py` scripts. `ui-smoke.
 
 ## Checking the screens
 
+For the client's testers: `docs/ACCEPTANCE.md`, nine scripts by flow and role; `tools/acceptance.sh <env file>` runs their automated form.
+
 The unit tests prove the code, not that a person can use the screen, so three browser and role checks sit beside them (they need Playwright;
 `DAWIT-LABS/saas/node_modules` has it):
 
