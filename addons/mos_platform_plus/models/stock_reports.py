@@ -61,10 +61,10 @@ class MosReceiptValuation(models.Model):
             CREATE OR REPLACE VIEW {self._table} AS (
                 SELECT sm.id AS id, sm.picking_id, po.id AS order_id, po.partner_id AS supplier_id, sm.product_id,
                        sm.date::date AS date, sm.product_qty AS qty,
-                       pol.price_unit * (1 + COALESCE(i.price_adjust_pct, 0) / 100.0) AS unit_price,
+                       pol.price_unit / COALESCE(NULLIF(po.currency_rate, 0), 1) * (1 + COALESCE(i.price_adjust_pct, 0) / 100.0) AS unit_price,
                        COALESCE(i.payable_qty, sm.product_qty) AS payable,
-                       COALESCE(i.payable_qty, sm.product_qty) * pol.price_unit * (1 + COALESCE(i.price_adjust_pct, 0) / 100.0) AS value,
-                       CASE WHEN sm.product_qty > 0 THEN COALESCE(i.payable_qty, sm.product_qty) * pol.price_unit * (1 + COALESCE(i.price_adjust_pct, 0) / 100.0) / sm.product_qty ELSE 0 END AS unit_cost,
+                       COALESCE(i.payable_qty, sm.product_qty) * pol.price_unit / COALESCE(NULLIF(po.currency_rate, 0), 1) * (1 + COALESCE(i.price_adjust_pct, 0) / 100.0) AS value,
+                       CASE WHEN sm.product_qty > 0 THEN COALESCE(i.payable_qty, sm.product_qty) * pol.price_unit / COALESCE(NULLIF(po.currency_rate, 0), 1) * (1 + COALESCE(i.price_adjust_pct, 0) / 100.0) / sm.product_qty ELSE 0 END AS unit_cost,
                        COALESCE(pol.qty_invoiced, 0) AS invoiced
                   FROM stock_move sm
                   JOIN purchase_order_line pol ON pol.id = sm.purchase_line_id

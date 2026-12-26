@@ -6,3 +6,4 @@ from . import mos_department
 from . import res_users
 from . import mos_attachment
 from . import ir_sequence
+from . import purchase_order

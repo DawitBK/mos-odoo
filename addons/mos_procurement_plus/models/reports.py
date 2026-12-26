@@ -29,7 +29,7 @@ class MosPoOutstanding(models.Model):
                        GREATEST(pol.product_qty - COALESCE(pol.qty_received, 0), 0) AS outstanding,
                        pol.date_planned::date AS planned_date,
                        GREATEST((CURRENT_DATE - pol.date_planned::date), 0) AS days_late,
-                       GREATEST(pol.product_qty - COALESCE(pol.qty_received, 0), 0) * pol.price_unit AS value_outstanding
+                       GREATEST(pol.product_qty - COALESCE(pol.qty_received, 0), 0) * pol.price_unit / COALESCE(NULLIF(po.currency_rate, 0), 1) AS value_outstanding
                   FROM purchase_order_line pol
                   JOIN purchase_order po ON po.id = pol.order_id
                  WHERE po.state = 'purchase' AND pol.product_qty > COALESCE(pol.qty_received, 0)
@@ -91,7 +91,7 @@ class MosPriceHistory(models.Model):
             f"""
             CREATE OR REPLACE VIEW {self._table} AS (
                 SELECT pol.id AS id, pol.product_id, po.partner_id AS supplier_id, po.id AS order_id,
-                       COALESCE(po.date_approve, po.date_order)::date AS date, pol.product_qty AS qty, pol.price_unit AS price
+                       COALESCE(po.date_approve, po.date_order)::date AS date, pol.product_qty AS qty, pol.price_unit / COALESCE(NULLIF(po.currency_rate, 0), 1) AS price
                   FROM purchase_order_line pol JOIN purchase_order po ON po.id = pol.order_id
                  WHERE po.state IN ('purchase', 'done') AND pol.product_id IS NOT NULL
             )
