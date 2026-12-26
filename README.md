@@ -1,6 +1,6 @@
 # mos-odoo
 
-MOS (Manufacturing Operations Suite) as addons on Odoo 20 Community. **Private repository.**
+MOS (Manufacturing Operations Suite) as addons on Odoo 20 Community. 
 
 This exists because the owner decided to build MOS on Odoo even though the fit-gap recommended against it
 (`MOS/docs/3-design/ODOO-FIT-GAP.md`, proposed ADR-0026: only 31% of the requirements are met by Odoo as shipped,
@@ -89,14 +89,18 @@ node tools/backup.mjs check  --mos-env $env --out C:\Users\$env:USERNAME\runtime
 
 `backup` writes one folder with the database dump, a copy of the attached files and a manifest (sizes, the dump's SHA-256 and the head of the audit hash chain,
 which is the external copy of the chain that the known limit above relies on). It refuses to finish when the database refers to files it could not copy.
-`check` restores the newest backup into a scratch database, compares it with the manifest, runs the chain verification on it and drops it again.
+`check` restores the newest backup and its files into a scratch database, compares the row count of every table with the manifest, checks every
+attached file against its own checksum, has Odoo read them, runs the chain verification and drops it again.
+`restore --into <new name>` does a real restore into a database that does not exist yet (files included); `tools/swap-database.mjs` then puts it
+in the live one's place. `verify` proves the live audit trail still holds what the manifests recorded (see `docs/AUDIT-TRAIL-CONTROL.md`).
 Schedule `backup` nightly (Windows Task Scheduler or cron) and `check` weekly, and keep a second copy off the machine.
 
 ## After you change a model, a view or a data file
 
 The `addons` folder is mounted into the running container, so new code is loaded at the next start, but the database is not
 changed by that. A new field, view or data file needs an upgrade of its addon, otherwise every page that reads the changed
-table fails (a missing column made every sign-in answer "Forbidden" on 2026-10-24). Back up, upgrade, restart:
+table fails (a missing column made every sign-in answer "Forbidden" on 2026-10-24). `tools/upgrade.sh <env file> <backup dir>` backs up,
+upgrades every installed MOS addon, restarts and verifies the audit trail. By hand, for chosen addons:
 
 ```powershell
 $env = "C:\Users\$env:USERNAME\runtime\mos\mos.env"
