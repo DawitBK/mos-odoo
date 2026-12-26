@@ -80,6 +80,19 @@ Sign-in through the identity provider: `tools/register-sso-client.mjs` registers
 four `mos_auth_oidc.*` system parameters (issuer, client id, client secret, optional redirect URI) and enable the
 "SSO" provider under Settings, Users, OAuth providers.
 
+## Amharic review
+
+The Amharic text is a draft that no native speaker has reviewed. `python tools/amharic_review.py export review.csv` writes every entry to a
+sheet (gate, weighbridge and lab first). The reviewer corrects and writes "yes" under `approved`;
+`python tools/amharic_review.py import review.csv` takes only those lines, and nothing at all if a placeholder or tag was lost. Then load it into the database:
+
+
+```bash
+docker compose --env-file <env> run --rm --entrypoint sh odoo -c 'export PGHOST=$HOST PGUSER=$USER PGPASSWORD=$PASSWORD; odoo i18n loadlang -c /etc/odoo/odoo.conf -d mos -l am_ET && odoo i18n import -c /etc/odoo/odoo.conf -d mos -l am_ET -w /mnt/extra-addons/mos_*/i18n/am.po'
+```
+
+Tests: `python tools/tests/test_amharic_review.py`.
+
 ## Backup and restore test
 
 ```powershell
