@@ -9,4 +9,15 @@
             </search>
         </field>
     </record>
+    <record id="view_mos_stock_history_search" model="ir.ui.view">
+        <field name="name">mos.stock.history.search</field>
+        <field name="model">mos.stock.history</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="product_id"/>
+                <field name="site_id"/>
+                <filter name="period" string="Period" date="date"/>
+            </search>
+        </field>
+    </record>
 </odoo>

@@ -31,7 +31,9 @@ class ProductTemplate(models.Model):
 
 
 class MosReorderReport(models.Model):
-    """What to buy now: available stock plus open purchase quantity against the reorder level (FR-INV-020)."""
+    """What to buy now: available stock plus open purchase quantity against the reorder level, site by site.
+
+    The levels are kept per product and apply to every site with a warehouse."""
 
     _name = 'mos.reorder.report'
     _description = 'MOS reorder report'
@@ -39,6 +41,7 @@ class MosReorderReport(models.Model):
     _order = 'shortfall desc'
 
     product_id = fields.Many2one('product.product', readonly=True)
+    site_id = fields.Many2one('mos.site', readonly=True)
     reorder_min = fields.Float(readonly=True)
     reorder_qty = fields.Float(readonly=True)
     safety_stock = fields.Float(readonly=True)
@@ -54,20 +57,30 @@ class MosReorderReport(models.Model):
         self.env.cr.execute(
             f"""
             CREATE OR REPLACE VIEW {self._table} AS (
-                WITH hand AS (
-                    SELECT sq.product_id, SUM(sq.quantity) AS qty
+                WITH wh_site AS (SELECT warehouse_id, MIN(id) AS site_id FROM mos_site WHERE active AND warehouse_id IS NOT NULL GROUP BY warehouse_id),
+                hand AS (
+                    SELECT sq.product_id, ms.site_id, SUM(sq.quantity) AS qty
                       FROM stock_quant sq
                       JOIN stock_location sl ON sl.id = sq.location_id
+                 LEFT JOIN wh_site ms ON ms.warehouse_id = sl.warehouse_id
                      WHERE sl.usage = 'internal' AND sl.mos_stock_status = 'available'
-                  GROUP BY sq.product_id
+                  GROUP BY sq.product_id, ms.site_id
                 ), ordered AS (
-                    SELECT pol.product_id, SUM(GREATEST(pol.product_qty - COALESCE(pol.qty_received, 0), 0)) AS qty
+                    SELECT pol.product_id, ms.site_id, SUM(GREATEST(pol.product_qty - COALESCE(pol.qty_received, 0), 0)) AS qty
                       FROM purchase_order_line pol
                       JOIN purchase_order po ON po.id = pol.order_id
+                 LEFT JOIN stock_picking_type pt ON pt.id = po.picking_type_id
+                 LEFT JOIN wh_site ms ON ms.warehouse_id = pt.warehouse_id
                      WHERE po.state = 'purchase'
-                  GROUP BY pol.product_id
+                  GROUP BY pol.product_id, ms.site_id
+                ), place AS (
+                    SELECT p.id AS product_id, w.site_id FROM product_product p CROSS JOIN wh_site w
+                     UNION SELECT product_id, site_id FROM hand
+                     UNION SELECT product_id, site_id FROM ordered
+                     UNION SELECT p.id, NULL::integer FROM product_product p WHERE NOT EXISTS (SELECT 1 FROM wh_site)
                 )
-                SELECT pp.id AS id,
+                SELECT pp.id::bigint * 100000 + COALESCE(pl.site_id, 0) AS id,
+                       pl.site_id,
                        pp.id AS product_id,
                        pt.mos_reorder_min AS reorder_min,
                        pt.mos_reorder_qty AS reorder_qty,
@@ -85,8 +98,9 @@ class MosReorderReport(models.Model):
                             ELSE 0 END AS suggested_qty
                   FROM product_product pp
                   JOIN product_template pt ON pt.id = pp.product_tmpl_id
-             LEFT JOIN hand h ON h.product_id = pp.id
-             LEFT JOIN ordered o ON o.product_id = pp.id
+                  JOIN place pl ON pl.product_id = pp.id
+             LEFT JOIN hand h ON h.product_id = pp.id AND h.site_id IS NOT DISTINCT FROM pl.site_id
+             LEFT JOIN ordered o ON o.product_id = pp.id AND o.site_id IS NOT DISTINCT FROM pl.site_id
                  WHERE (pt.mos_reorder_min > 0 OR pt.mos_safety_stock > 0) AND pp.active
             )
             """

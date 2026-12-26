@@ -169,6 +169,7 @@
         <field name="arch" type="xml">
             <list decoration-warning="status == 'quarantine'" decoration-danger="status in ('blocked', 'rejected', 'damaged')">
                 <field name="product_id"/>
+                <field name="site_id" optional="show"/>
                 <field name="location_id"/>
                 <field name="status" widget="badge"/>
                 <field name="on_hand" sum="Total"/>
@@ -184,10 +185,12 @@
             <search>
                 <field name="product_id"/>
                 <field name="location_id"/>
+                <field name="site_id"/>
                 <filter name="quarantine" string="Quarantine, blocked, damaged or rejected" domain="[('status', '!=', 'available')]"/>
                 <group>
                     <filter name="by_product" string="Product" context="{'group_by': 'product_id'}"/>
                     <filter name="by_location" string="Location" context="{'group_by': 'location_id'}"/>
+                    <filter name="by_site" string="Site" context="{'group_by': 'site_id'}"/>
                     <filter name="by_status" string="Status" context="{'group_by': 'status'}"/>
                 </group>
             </search>
@@ -229,7 +232,7 @@
             <form>
                 <header><button name="action_build" string="Run the report" type="object" class="btn-primary"/></header>
                 <sheet>
-                    <group><field name="date_from"/><field name="date_to"/></group>
+                    <group><field name="date_from"/><field name="date_to"/><field name="site_id" options="{'no_create': True}"/></group>
                     <field name="line_ids" readonly="1">
                         <list>
                             <field name="product_id"/>
@@ -264,6 +267,7 @@
         <field name="model">mos.stock.history</field>
         <field name="arch" type="xml">
             <list create="0" edit="0" delete="0">
+                <field name="site_id" optional="show"/>
                 <field name="date"/>
                 <field name="product_id"/>
                 <field name="reference"/>

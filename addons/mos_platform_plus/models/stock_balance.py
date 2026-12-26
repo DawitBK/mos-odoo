@@ -1,5 +1,34 @@
 from odoo import fields, models, tools
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
+
+# One row per finished move and site it touches: a move between two sites leaves one and enters the other.
+# A location belongs to the site whose warehouse holds it; a move inside one site changes nothing.
+SITE_FLOW = """
+    WITH wh_site AS (SELECT warehouse_id, MIN(id) AS site_id FROM mos_site WHERE active AND warehouse_id IS NOT NULL GROUP BY warehouse_id),
+    move AS (
+        SELECT sm.id, sm.product_id, sm.date, sm.reference, sm.write_uid AS user_id, sm.product_qty AS qty,
+               src.usage AS src_usage, dst.usage AS dst_usage, a.site_id AS src_site, b.site_id AS dst_site
+          FROM stock_move sm
+          JOIN stock_location src ON src.id = sm.location_id
+          JOIN stock_location dst ON dst.id = sm.location_dest_id
+     LEFT JOIN wh_site a ON a.warehouse_id = src.warehouse_id
+     LEFT JOIN wh_site b ON b.warehouse_id = dst.warehouse_id
+         WHERE sm.state = 'done'
+           AND (src.usage = 'internal' OR dst.usage = 'internal')
+           AND NOT (src.usage = 'internal' AND dst.usage = 'internal' AND a.site_id IS NOT DISTINCT FROM b.site_id)
+    ),
+    flow AS (
+        SELECT id, id * 2 AS leg_id, product_id, date, reference, user_id, dst_site AS site_id, qty AS net,
+               (src_usage = 'inventory') AS adj,
+               (src_usage = 'internal') AS peer_internal, src_site AS peer_site
+          FROM move WHERE dst_usage = 'internal'
+     UNION ALL
+        SELECT id, id * 2 + 1, product_id, date, reference, user_id, src_site, -qty,
+               (dst_usage = 'inventory'),
+               (dst_usage = 'internal'), dst_site
+          FROM move WHERE src_usage = 'internal'
+    )
+"""
 
 
 class MosStockHistory(models.Model):
@@ -12,6 +41,7 @@ class MosStockHistory(models.Model):
     _order = 'product_id, date, id'
 
     product_id = fields.Many2one('product.product', readonly=True)
+    site_id = fields.Many2one('mos.site', readonly=True)
     date = fields.Datetime(readonly=True)
     move_id = fields.Many2one('stock.move', readonly=True)
     reference = fields.Char(readonly=True)
@@ -19,7 +49,7 @@ class MosStockHistory(models.Model):
     received = fields.Float(readonly=True, aggregator='sum')
     issued = fields.Float(readonly=True, aggregator='sum')
     adjustment = fields.Float(readonly=True, aggregator='sum')
-    balance_after = fields.Float(readonly=True, aggregator=None)
+    balance_after = fields.Float(readonly=True, aggregator=None, help="The site's balance of the product after this movement.")
     user_id = fields.Many2one('res.users', readonly=True)
 
     def init(self):
@@ -27,25 +57,13 @@ class MosStockHistory(models.Model):
         self.env.cr.execute(
             f"""
             CREATE OR REPLACE VIEW {self._table} AS (
-                WITH flow AS (
-                    SELECT sm.id, sm.product_id, sm.date, sm.reference, sm.write_uid AS user_id,
-                           CASE WHEN src.usage = 'inventory' OR dst.usage = 'inventory' THEN 'adjusted'
-                                WHEN src.usage <> 'internal' AND dst.usage = 'internal' THEN 'received'
-                                WHEN src.usage = 'internal' AND dst.usage <> 'internal' THEN 'issued'
-                           END AS kind,
-                           CASE WHEN src.usage <> 'internal' AND dst.usage = 'internal' THEN sm.product_qty
-                                WHEN src.usage = 'internal' AND dst.usage <> 'internal' THEN -sm.product_qty
-                                ELSE 0 END AS net
-                      FROM stock_move sm
-                      JOIN stock_location src ON src.id = sm.location_id
-                      JOIN stock_location dst ON dst.id = sm.location_dest_id
-                     WHERE sm.state = 'done' AND (src.usage = 'internal') <> (dst.usage = 'internal')
-                )
-                SELECT f.id AS id, f.id AS move_id, f.product_id, f.date, f.reference, f.kind, f.user_id,
-                       CASE WHEN f.kind = 'received' THEN f.net ELSE 0 END AS received,
-                       CASE WHEN f.kind = 'issued' THEN -f.net ELSE 0 END AS issued,
-                       CASE WHEN f.kind = 'adjusted' THEN f.net ELSE 0 END AS adjustment,
-                       SUM(f.net) OVER (PARTITION BY f.product_id ORDER BY f.date, f.id) AS balance_after
+                {SITE_FLOW}
+                SELECT f.leg_id AS id, f.id AS move_id, f.product_id, f.site_id, f.date, f.reference, f.user_id,
+                       CASE WHEN f.adj THEN 'adjusted' WHEN f.net > 0 THEN 'received' ELSE 'issued' END AS kind,
+                       CASE WHEN NOT f.adj AND f.net > 0 THEN f.net ELSE 0 END AS received,
+                       CASE WHEN NOT f.adj AND f.net < 0 THEN -f.net ELSE 0 END AS issued,
+                       CASE WHEN f.adj THEN f.net ELSE 0 END AS adjustment,
+                       SUM(f.net) OVER (PARTITION BY f.product_id, f.site_id ORDER BY f.date, f.leg_id) AS balance_after
                   FROM flow f
             )
             """
@@ -61,39 +79,47 @@ class MosStockBalance(models.TransientModel):
 
     date_from = fields.Date(required=True, default=lambda self: fields.Date.context_today(self).replace(day=1))
     date_to = fields.Date(required=True, default=fields.Date.context_today)
+    site_id = fields.Many2one('mos.site', help='Empty: all the sites you are assigned to.')
     line_ids = fields.One2many('mos.stock.balance.line', 'balance_id')
 
     def action_build(self):
         self.ensure_one()
         if self.date_to < self.date_from:
             raise UserError(self.env._('The end date is before the start date.'))
+        # The query is raw SQL, so the site rules are applied here.
+        own = self.env.user.sudo().mos_site_ids
+        if self.site_id and not self.env.su and self.site_id not in own:
+            raise AccessError(self.env._('You are not assigned to this site.'))
+        sites = self.site_id.ids if self.site_id else (None if self.env.su else own.ids)
+        unassigned = not self.site_id
         self.env.flush_all()
         self.env.cr.execute(
-            """
-            WITH flow AS (
-                SELECT sm.product_id, sm.date::date AS day,
-                       (src.usage = 'inventory' OR dst.usage = 'inventory') AS adj,
-                       CASE WHEN src.usage <> 'internal' AND dst.usage = 'internal' THEN sm.product_qty
-                            WHEN src.usage = 'internal' AND dst.usage <> 'internal' THEN -sm.product_qty
-                            ELSE 0 END AS net
-                  FROM stock_move sm
-                  JOIN stock_location src ON src.id = sm.location_id
-                  JOIN stock_location dst ON dst.id = sm.location_dest_id
-                 WHERE sm.state = 'done' AND sm.date::date <= %(to)s
-            )
+            SITE_FLOW
+            + """
             SELECT product_id,
-                   COALESCE(SUM(net) FILTER (WHERE day < %(from)s), 0),
-                   COALESCE(SUM(net) FILTER (WHERE day >= %(from)s AND net > 0 AND NOT adj), 0),
-                   COALESCE(-SUM(net) FILTER (WHERE day >= %(from)s AND net < 0 AND NOT adj), 0),
-                   COALESCE(SUM(net) FILTER (WHERE day >= %(from)s AND adj), 0)
-              FROM flow GROUP BY product_id
+                   COALESCE(SUM(net) FILTER (WHERE date::date < %(from)s), 0),
+                   COALESCE(SUM(net) FILTER (WHERE date::date >= %(from)s AND net > 0 AND NOT adj), 0),
+                   COALESCE(-SUM(net) FILTER (WHERE date::date >= %(from)s AND net < 0 AND NOT adj), 0),
+                   COALESCE(SUM(net) FILTER (WHERE date::date >= %(from)s AND adj), 0)
+              FROM flow
+             WHERE date::date <= %(to)s
+               AND (%(all)s OR site_id = ANY(%(sites)s) OR (%(unassigned)s AND site_id IS NULL))
+               -- A transfer between two places that are both in the report neither comes in nor goes out.
+               AND NOT (peer_internal AND (%(all)s OR COALESCE(peer_site = ANY(%(sites)s), %(unassigned)s)))
+          GROUP BY product_id
             """,
-            {'from': self.date_from, 'to': self.date_to},
+            {'from': self.date_from, 'to': self.date_to, 'all': sites is None, 'sites': sites or [], 'unassigned': unassigned},
         )
         movements = self.env.cr.fetchall()
         status = {}
         if self.date_to >= fields.Date.context_today(self):
+            site_of = {}
+            for site in self.env['mos.site'].sudo().search([('warehouse_id', '!=', False)], order='id desc'):
+                site_of[site.warehouse_id.id] = site.id
             for quant in self.env['stock.quant'].sudo().search([('location_id.usage', '=', 'internal')]):
+                site_id = site_of.get(quant.location_id.warehouse_id.id)
+                if sites is not None and site_id not in sites and not (unassigned and not site_id):
+                    continue
                 bucket = status.setdefault(quant.product_id.id, {'available': 0.0, 'quarantine': 0.0, 'blocked': 0.0, 'damaged': 0.0, 'rejected': 0.0, 'reserved': 0.0})
                 bucket[quant.location_id.mos_stock_status] += quant.quantity
                 if quant.location_id.mos_stock_status == 'available':
@@ -152,5 +178,5 @@ class MosStockBalanceLine(models.TransientModel):
             'name': self.env._('History of %s', self.product_id.display_name),
             'res_model': 'mos.stock.history',
             'view_mode': 'list',
-            'domain': [('product_id', '=', self.product_id.id)],
+            'domain': [('product_id', '=', self.product_id.id)] + ([('site_id', '=', self.balance_id.site_id.id)] if self.balance_id.site_id else []),
         }
