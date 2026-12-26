@@ -11,6 +11,7 @@ class MosStockPosition(models.Model):
 
     product_id = fields.Many2one('product.product', readonly=True)
     location_id = fields.Many2one('stock.location', readonly=True)
+    site_id = fields.Many2one('mos.site', readonly=True)
     status = fields.Selection([('available', 'Available'), ('quarantine', 'Quarantine'), ('blocked', 'Blocked'), ('damaged', 'Damaged'), ('rejected', 'Rejected')], readonly=True)
     on_hand = fields.Float(readonly=True, aggregator='sum')
     reserved = fields.Float(readonly=True, aggregator='sum')
@@ -21,13 +22,14 @@ class MosStockPosition(models.Model):
         self.env.cr.execute(
             f"""
             CREATE OR REPLACE VIEW {self._table} AS (
-                SELECT MIN(sq.id) AS id, sq.product_id, sq.location_id, sl.mos_stock_status AS status,
+                SELECT MIN(sq.id) AS id, sq.product_id, sq.location_id, ms.site_id, sl.mos_stock_status AS status,
                        SUM(sq.quantity) AS on_hand, SUM(sq.reserved_quantity) AS reserved,
                        SUM(sq.quantity - sq.reserved_quantity) AS free
                   FROM stock_quant sq
                   JOIN stock_location sl ON sl.id = sq.location_id
+             LEFT JOIN (SELECT warehouse_id, MIN(id) AS site_id FROM mos_site WHERE active AND warehouse_id IS NOT NULL GROUP BY warehouse_id) ms ON ms.warehouse_id = sl.warehouse_id
                  WHERE sl.usage = 'internal'
-              GROUP BY sq.product_id, sq.location_id, sl.mos_stock_status
+              GROUP BY sq.product_id, sq.location_id, ms.site_id, sl.mos_stock_status
                 HAVING SUM(sq.quantity) <> 0
             )
             """

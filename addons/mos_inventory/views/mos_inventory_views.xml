@@ -190,6 +190,7 @@
         <field name="arch" type="xml">
             <list decoration-danger="shortfall &gt; 0 or below_safety" create="0">
                 <field name="product_id"/>
+                <field name="site_id"/>
                 <field name="safety_stock"/>
                 <field name="reorder_min"/>
                 <field name="reorder_qty" optional="show"/>
@@ -200,6 +201,18 @@
                 <field name="suggested_qty"/>
                 <field name="below_safety" optional="show"/>
             </list>
+        </field>
+    </record>
+    <record id="view_mos_reorder_search" model="ir.ui.view">
+        <field name="name">mos.reorder.report.search</field>
+        <field name="model">mos.reorder.report</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="product_id"/>
+                <field name="site_id"/>
+                <filter name="short" string="Short" domain="['|', ('shortfall', '>', 0), ('below_safety', '=', True)]"/>
+                <group><filter name="by_site" string="Site" context="{'group_by': 'site_id'}"/></group>
+            </search>
         </field>
     </record>
     <record id="action_mos_reorder" model="ir.actions.act_window">
