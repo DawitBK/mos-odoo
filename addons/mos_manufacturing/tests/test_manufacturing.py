@@ -315,3 +315,40 @@ class TestManufacturing(TransactionCase):
         with self.assertRaises(Exception):
             with self.env.cr.savepoint():
                 self.env['mos.work.centre'].create({'name': 'Duplicate', 'code': 'ML1', 'site_id': self.site.id})
+
+    # -- material issue, output and settlement (FRD ids) ----------------------------------------------------------
+    def test_the_older_wheat_in_a_silo_is_drawn_first(self):
+        """FR-MFG-006: lots are allocated first in, first out."""
+        first = self._receive_into_silo(qty=12000.0, plate='F-1')
+        second = self._receive_into_silo(qty=12000.0, plate='F-2')
+        batches = self.env['mos.batch']
+        older = batches.search([('visit_id', '=', first.id)])
+        newer = batches.search([('visit_id', '=', second.id)])
+        self._run(wheat=15000.0, flour=11000.0, bran=3000.0).action_complete()
+        self.assertEqual((older.remaining_qty, newer.remaining_qty), (0.0, 9000.0))
+
+    def test_a_silo_never_gives_more_than_it_holds(self):
+        """FR-MFG-006, FR-INV-011: the stock never goes negative."""
+        self._set_stock(self.wheat, self.silo.location_id, 10000.0)
+        run = self._run(wheat=12000.0, flour=9000.0, bran=2000.0)
+        with self.assertRaises(UserError):
+            run.action_complete()
+        self.assertEqual((run.state, self._qty(self.silo.location_id, self.wheat)), ('draft', 10000.0))
+
+    def test_output_is_posted_by_lot_with_the_run_as_its_source(self):
+        """FR-MFG-007: each product gets its own batch; flour that needs release waits."""
+        self.env['ir.config_parameter'].sudo().set_bool('mos_manufacturing.hold_flour', True)
+        self._set_stock(self.wheat, self.silo.location_id, 30000.0)
+        run = self._run(wheat=20000.0, flour=15000.0, bran=4500.0)
+        run.action_complete()
+        batches = run.output_ids.batch_id
+        self.assertEqual(sorted((b.kind, b.qty, b.state) for b in batches), [('bran', 4500.0, 'released'), ('flour', 15000.0, 'hold')])
+        self.assertEqual(batches.run_id, run)
+        self.assertEqual(self._qty(self.stock, self.flour), 0.0, 'held flour is not available stock')
+
+    def test_the_cost_of_the_outputs_adds_up_to_the_cost_of_the_wheat(self):
+        """FR-MFG-014: the output batches together carry the cost of what was issued."""
+        self._set_stock(self.wheat, self.silo.location_id, 30000.0)
+        run = self._run(wheat=20000.0, flour=15000.0, bran=4500.0)
+        run.action_complete()
+        self.assertAlmostEqual(sum(b.qty * b.unit_cost for b in run.output_ids.batch_id), 20000.0 * 20.0, delta=1.0)
