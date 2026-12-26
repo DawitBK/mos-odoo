@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_mos_receipt_valuation_date_site_search" model="ir.ui.view">
+        <field name="name">mos.receipt.valuation.search.date.site</field>
+        <field name="model">mos.receipt.valuation</field>
+        <field name="arch" type="xml">
+            <search>
+                <filter name="period" string="Period" date="date"/>
+            </search>
+        </field>
+    </record>
+</odoo>

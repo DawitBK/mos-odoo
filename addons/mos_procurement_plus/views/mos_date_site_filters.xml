@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_mos_po_outstanding_date_site_search" model="ir.ui.view">
+        <field name="name">mos.po.outstanding.search.date.site</field>
+        <field name="model">mos.po.outstanding</field>
+        <field name="arch" type="xml">
+            <search>
+                <filter name="period" string="Period" date="planned_date"/>
+            </search>
+        </field>
+    </record>
+    <record id="view_mos_price_history_date_site_search" model="ir.ui.view">
+        <field name="name">mos.price.history.search.date.site</field>
+        <field name="model">mos.price.history</field>
+        <field name="arch" type="xml">
+            <search>
+                <filter name="period" string="Period" date="date"/>
+            </search>
+        </field>
+    </record>
+    <record id="view_mos_pr_ageing_date_site_search" model="ir.ui.view">
+        <field name="name">mos.pr.ageing.search.date.site</field>
+        <field name="model">mos.pr.ageing</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="site_id"/>
+            </search>
+        </field>
+    </record>
+</odoo>

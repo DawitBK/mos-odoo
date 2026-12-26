@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_mos_production_report_date_site_search" model="ir.ui.view">
+        <field name="name">mos.production.report.search.date.site</field>
+        <field name="model">mos.production.report</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="site_id"/><filter name="period" string="Period" date="day"/>
+            </search>
+        </field>
+    </record>
+    <record id="view_mos_downtime_report_date_site_search" model="ir.ui.view">
+        <field name="name">mos.downtime.report.search.date.site</field>
+        <field name="model">mos.downtime.report</field>
+        <field name="arch" type="xml">
+            <search>
+                <filter name="period" string="Period" date="day"/>
+            </search>
+        </field>
+    </record>
+</odoo>

@@ -16,4 +16,10 @@
         <field name="implementation">no_gap</field>
         <field name="use_date_range" eval="True"/>
     </record>
+    <record id="product_opening_balance" model="product.product">
+        <field name="name">Opening balance</field>
+        <field name="type">service</field>
+        <field name="sale_ok" eval="False"/>
+        <field name="purchase_ok" eval="False"/>
+    </record>
 </odoo>

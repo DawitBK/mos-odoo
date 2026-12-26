@@ -119,7 +119,7 @@ class MosJournalBatch(models.Model):
         def take(model, domain):
             return self.env[model].sudo().search(domain + [('id', 'not in', [i for m, i in sent if m == model])], order='id')
 
-        for inv in take('mos.supplier.invoice', [('state', 'not in', ('draft', 'cancelled')), ('invoice_date', '>=', date_from), ('invoice_date', '<=', date_to)]):
+        for inv in take('mos.supplier.invoice', [('mos_opening', '=', False), ('state', 'not in', ('draft', 'cancelled')), ('invoice_date', '>=', date_from), ('invoice_date', '<=', date_to)]):
             docs.append(('mos.supplier.invoice', inv.id))
             add('mos.supplier.invoice', inv, 'PURCH', inv.invoice_date, 'inventory', inv.net_amount, 0.0, inv.supplier_id, f'Purchase {inv.supplier_ref}')
             add('mos.supplier.invoice', inv, 'PURCH', inv.invoice_date, 'input_vat', inv.vat_amount, 0.0, inv.supplier_id, f'VAT {inv.supplier_ref}')
@@ -137,7 +137,7 @@ class MosJournalBatch(models.Model):
             docs.append(('mos.payment', pay.id))
             add('mos.payment', pay, 'BANK', pay.date, 'ap_control', pay.amount, 0.0, pay.supplier_id, f'Payment {pay.reference or pay.method}')
             add('mos.payment', pay, 'BANK', pay.date, 'cash' if pay.method == 'cash' else 'bank', 0.0, pay.amount, pay.supplier_id, f'Payment {pay.reference or pay.method}')
-        for inv in take('mos.customer.invoice', [('date', '>=', date_from), ('date', '<=', date_to)]):
+        for inv in take('mos.customer.invoice', [('mos_opening', '=', False), ('date', '>=', date_from), ('date', '<=', date_to)]):
             docs.append(('mos.customer.invoice', inv.id))
             add('mos.customer.invoice', inv, 'SALES', inv.date, 'ar_control', inv.gross_amount, 0.0, inv.customer_id, f'Invoice {inv.name}')
             add('mos.customer.invoice', inv, 'SALES', inv.date, 'sales', 0.0, inv.net_amount, inv.customer_id, f'Invoice {inv.name}')
