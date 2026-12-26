@@ -32,7 +32,7 @@ writes the small version it needs rather than waiting.
 | `mos_lab` | Versioned specifications, inspections, rule-based deductions, grading, sampling plans, retention samples, certificates of analysis and lab reports | FR-QC: 11 |
 | `mos_manufacturing` | Batches and traceability, finished-goods release, packing, fortification dosing, work centres, downtime, cost settlement, production and planner reports | FR-MFG: 8; FR-QC: 1 |
 | `mos_master_plus` | Unique tax numbers and duplicate warnings, individual suppliers, item conversions that never change once used, quality concessions through the approval matrix, heavy reports as background jobs | FR-MD: 4; FR-QC: 1; FR-RPT: 1 |
-| `mos_notify` | E-mail to suppliers: arrival acknowledged, rejection note with results, receipt with deductions, payment advice; queued until a mail server exists | FR-INB: 1 |
+| `mos_notify` | E-mail to suppliers: arrival acknowledged, rejection note with results, receipt with deductions, payment advice; a failed one is retried once a mail server is set | FR-INB: 1 |
 | `mos_operations_ui` | The dialogs and buttons that let people do from the browser what the models already allow: weigh a truck, verify the weights, re-weigh, resolve or dismiss an exception, void a cheque, split a lot, order from a request, call off a contract and more | FR-GATE: 1 |
 | `mos_payables` | Supplier invoices with three-way match, debit notes, payment vouchers, payments, cheque books, ageing (FR-AP-001..019) | FR-AP: 9 |
 | `mos_planning_plus` | Versioned routings on the work order, MRP-lite suggestions with pegging, labour and overhead costing with variances, soft stock reservations for sales orders, purchase contracts with call-offs | FR-MFG: 3; FR-PRC: 1; FR-SAL: 1 |
@@ -79,6 +79,27 @@ docker compose --env-file C:\Users\$env:USERNAME\runtime\mos\mos.env up -d odoo
 Sign-in through the identity provider: `tools/register-sso-client.mjs` registers the client and the accounts; set the
 four `mos_auth_oidc.*` system parameters (issuer, client id, client secret, optional redirect URI) and enable the
 "SSO" provider under Settings, Users, OAuth providers.
+
+## E-mail
+
+No message leaves until an outgoing mail server is set. What MOS sends: supplier notices (arrival, rejection, receipt, payment), the daily
+exception digest, and the supplier portal invitation. All three are off until switched on. A message that cannot be delivered shows as failed
+with its reason; a job every 30 minutes queues it again, five times at most, only while a mail server is configured. A wrong address is
+not retried: correct it and press "Send again" on the supplier notice. An event makes one notice, and a person gets one digest a day.
+
+What the owner must provide, under Settings (developer mode, Technical):
+
+| Setting | Where | Value |
+|---|---|---|
+| SMTP host, port, encryption (STARTTLS or SSL/TLS), user name, password | Outgoing Mail Servers | from the mail provider; press "Test Connection" |
+| Sender address | Companies, the company's e-mail | an address the server is allowed to send as; if it only allows one, also put it in the server's "FROM filtering" |
+| `web.base.url` | System Parameters | the address people open MOS at (it is in the portal invitation link); add `web.base.url.freeze` = `True` |
+| `mos_notify.supplier_notices` | System Parameters | `True` to write to suppliers |
+| `mos_platform_plus.digest_enabled` | System Parameters | `True` for the daily digest |
+| `mos_supplier_portal.invite_by_email` | System Parameters | `True` to e-mail invitations; otherwise the manager copies the link |
+
+The sending domain also needs SPF and DKIM records from the mail provider, or suppliers' servers may refuse the messages.
+To prove the path without a real mailbox, run `tools/mail_check.py` against a local mail catcher on a scratch database (the file says how).
 
 ## Backup and restore test
 

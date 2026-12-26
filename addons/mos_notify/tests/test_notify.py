@@ -1,4 +1,5 @@
 from odoo import Command
+from odoo.exceptions import UserError
 from odoo.tests import tagged
 from odoo.tests.common import TransactionCase, new_test_user
 
@@ -98,3 +99,21 @@ class TestSupplierNotices(ProcurementPlusSetup, TransactionCase):
         self.assertEqual(notice.state, 'sent')
         notice.mail_id.write({'state': 'exception'})
         self.assertEqual(notice.state, 'failed')
+
+    def test_an_event_is_told_once_and_a_failed_notice_can_be_sent_again(self):
+        self._on()
+        order = self._order()
+        visit = self._visit(order, 'NT-020')
+        visit.sudo()._mos_notice_arrival()
+        visit.sudo()._mos_notice_arrival()
+        notice = self._notices('arrival')
+        self.assertEqual(len(notice), 1)
+        self.assertTrue(notice.mail_id.mos_retry)
+        notice.mail_id.write({'state': 'exception', 'failure_type': 'mail_email_invalid', 'failure_reason': 'bad address', 'mos_attempts': 3})
+        self.assertEqual((notice.state, notice.failure_reason), ('failed', 'bad address'))
+        self.s1.email = 'corrected@example.test'
+        with self.assertRaises(UserError):
+            notice.with_user(self.guard).action_send_again()
+        notice.action_send_again()
+        self.assertEqual((notice.state, notice.mail_id.email_to, notice.mail_id.mos_attempts), ('queued', 'corrected@example.test', 0))
+

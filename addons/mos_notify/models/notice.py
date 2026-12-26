@@ -1,12 +1,13 @@
 from odoo import api, fields, models
+from odoo.exceptions import UserError
 from odoo.tools import html_escape as esc
 
 KINDS = [('arrival', 'Arrival acknowledged'), ('rejection', 'Rejection note'), ('receipt', 'Receipt with deductions'), ('payment', 'Payment advice')]
 
 
 class MosSupplierNotice(models.Model):
-    """Every notice owed to a supplier, with what became of it. A notice is queued as an e-mail; it leaves the server when an outgoing
-    mail server is configured. A supplier with no address is recorded as such, so nobody believes they were told (FR-INB-009).
+    """Every notice owed to a supplier, with what became of it. A notice is queued as an e-mail. With no outgoing mail server it shows as
+    failed, and is queued again once one is configured (mos_core). A supplier with no address is recorded as such, so nobody believes they were told (FR-INB-009).
 
     Off until `mos_notify.supplier_notices` is set."""
 
@@ -21,6 +22,8 @@ class MosSupplierNotice(models.Model):
     subject = fields.Char()
     mail_id = fields.Many2one('mail.mail', readonly=True, ondelete='set null')
     state = fields.Selection([('queued', 'Queued'), ('sent', 'Sent'), ('failed', 'Failed'), ('no_email', 'Supplier has no e-mail address')], compute='_compute_state', store=True, readonly=False)
+
+    failure_reason = fields.Text(related='mail_id.failure_reason', string='Why it failed')
 
     @api.depends('mail_id.state')
     def _compute_state(self):
@@ -41,13 +44,29 @@ class MosSupplierNotice(models.Model):
             return self.browse()
         partner = partner.sudo().commercial_partner_id if partner.sudo().commercial_partner_id else partner.sudo()
         email = (partner.email or '').strip()
+        # One notice for one event: a step that runs twice must not write to the supplier twice.
+        sent = self.sudo().search([('partner_id', '=', partner.id), ('kind', '=', kind), ('res_model', '=', record._name), ('res_id', '=', record.id), ('mail_id', '!=', False)], limit=1)
+        if sent:
+            return sent
         vals = {'partner_id': partner.id, 'kind': kind, 'res_model': record._name, 'res_id': record.id, 'subject': subject}
         if not email:
             vals['state'] = 'no_email'
             return self.sudo().create(vals)
-        mail = self.env['mail.mail'].sudo().create({'subject': subject, 'email_to': email, 'body_html': body_html, 'auto_delete': False, 'model': record._name, 'res_id': record.id})
+        mail = self.env['mail.mail']._mos_queue({'subject': subject, 'email_to': email, 'body_html': body_html, 'auto_delete': False, 'model': record._name, 'res_id': record.id})
         vals['mail_id'] = mail.id
         return self.sudo().create(vals)
+
+    def action_send_again(self):
+        """After the supplier's address is corrected or the server is repaired: send a failed notice to the address recorded now."""
+        user = self.env.user
+        if not (user.has_group('mos_procurement.group_mos_procurement_user') or user.has_group('mos_core.group_mos_admin')):
+            raise UserError(self.env._('Only procurement staff can send a supplier notice again.'))
+        for notice in self.filtered(lambda n: n.state == 'failed'):
+            email = (notice.partner_id.sudo().email or '').strip()
+            if not email:
+                raise UserError(self.env._('%s has no e-mail address.', notice.partner_id.display_name))
+            notice.mail_id.sudo().write({'email_to': email, 'state': 'outgoing', 'failure_type': False, 'failure_reason': False, 'mos_attempts': 0})
+        self.env.ref('mail.ir_cron_mail_scheduler_action').sudo()._trigger()
 
     @staticmethod
     def _html_table(rows):

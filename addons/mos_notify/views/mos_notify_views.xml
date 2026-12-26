@@ -10,6 +10,8 @@
                 <field name="kind"/>
                 <field name="subject"/>
                 <field name="state" widget="badge"/>
+                <field name="failure_reason" optional="show"/>
+                <button name="action_send_again" type="object" string="Send again" icon="fa-repeat" invisible="state != 'failed'"/>
             </list>
         </field>
     </record>
