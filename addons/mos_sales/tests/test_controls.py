@@ -97,7 +97,7 @@ class TestSalesControls(SalesCommon):
         order = self._confirmed(qty=30000)
         first = self._dispatched(order, loaded=15000 + 20000)
         self.assertEqual(first.invoice_id.qty, 20000)
-        second = self._truck(order, loaded=15000 + 9900)
+        second = self._truck(order, loaded=15000 + 9900, plate='AA-8888')
         self.assertEqual(second.ordered_qty, 10000, 'the second truck is told what is left')
         second.with_user(self.rep).action_dispatch()
         self.assertEqual(second.invoice_id.qty, 9900)
@@ -109,7 +109,7 @@ class TestSalesControls(SalesCommon):
 
     def test_the_second_truck_cannot_take_what_the_first_already_took(self):
         order = self._confirmed(qty=20000)
-        one, two = self._truck(order, loaded=15000 + 20000), self._truck(order, loaded=15000 + 20000)
+        one, two = self._truck(order, loaded=15000 + 20000), self._truck(order, loaded=15000 + 20000, plate='AA-8888')
         one.with_user(self.rep).action_dispatch()
         with self.assertRaises(UserError):
             two.with_user(self.rep).action_dispatch()
@@ -151,7 +151,7 @@ class TestSalesControls(SalesCommon):
         self._deposit(order, 6000)
         invoice = self._dispatched(order).invoice_id
         self.assertEqual((invoice.gross_amount, invoice.paid_amount, invoice.balance), (11500.0, 11500.0, 0.0))
-        self.assertEqual(order.mos_deposit_ids.mapped('unallocated'), [0.0, 500.0])
+        self.assertEqual(sorted(order.mos_deposit_ids.mapped('unallocated')), [0.0, 500.0])
         self.env.flush_all()
         self.assertEqual(self.env['mos.customer.balance'].search([('customer_id', '=', self.customer.id)]).balance, -500.0)
 

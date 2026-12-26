@@ -117,6 +117,7 @@ class MosDeliveryOrder(models.Model):
             picking = move.picking_id
             if move.location_id.usage == 'internal':
                 available = self.env['stock.quant'].sudo()._get_available_quantity(move.product_id, move.location_id)
+                available += sum(move.move_line_ids.mapped('quantity_product_uom'))  # what is reserved for this delivery is still its own
                 if available + 0.0001 < qty:
                     raise UserError(self.env._('Only %(have)s kg of %(product)s is in stock; the truck carries %(qty)s kg.', have=available, product=move.product_id.display_name, qty=qty))
             # What this truck does not carry stays open for the next one; only a shortfall within the tolerance closes the line.

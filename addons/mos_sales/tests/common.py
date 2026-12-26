@@ -39,8 +39,8 @@ class SalesCommon(TransactionCase):
         )
         return order
 
-    def _truck(self, order, tare=15000.0, loaded=None):
-        delivery = self.env['mos.delivery.order'].with_user(self.rep).create({'sale_id': order.id, 'site_id': self.site.id, 'plate': 'AA-7777', 'driver_name': 'Abel'})
+    def _truck(self, order, tare=15000.0, loaded=None, plate='AA-7777'):
+        delivery = self.env['mos.delivery.order'].with_user(self.rep).create({'sale_id': order.id, 'site_id': self.site.id, 'plate': plate, 'driver_name': 'Abel'})
         delivery.action_release()
         visit = delivery.visit_id.with_user(self.guard)
         self.assertEqual(visit.state, 'expected')
