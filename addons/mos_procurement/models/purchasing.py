@@ -336,7 +336,7 @@ class MosPoAmendment(models.Model):
 
     def _mos_approval_amount(self):
         self.ensure_one()
-        return self.new_total
+        return self.purchase_id._mos_company_price(self.new_total)
 
     def _mos_approval_site(self):
         return self.purchase_id._mos_site_of()
@@ -462,7 +462,7 @@ class MosSupplierReturn(models.Model):
     def _mos_unit_price(self):
         self.ensure_one()
         lines = self.purchase_id.order_line.filtered(lambda line: line.product_id == self.product_id)
-        return lines[:1].price_unit
+        return self.purchase_id._mos_company_price(lines[:1].price_unit)
 
     def action_approve(self):
         user = self.env.user

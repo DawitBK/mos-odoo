@@ -90,7 +90,7 @@ class MosGrni(models.TransientModel):
                 invoiced_qty = sum(invoices.line_ids.filtered(lambda l: l.product_id == line.product_id).mapped('qty'))
                 if not received_qty and not invoiced_qty:
                     continue
-                price = line.price_unit
+                price = order._mos_company_price(line.price_unit)
                 rows.append(
                     {
                         'grni_id': self.id,
