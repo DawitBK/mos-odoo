@@ -23,4 +23,28 @@
         <field name="view_mode">list</field>
     </record>
     <menuitem id="menu_mos_opening_balance" name="Opening balances" parent="mos_payables.menu_mos_payables" action="action_mos_opening_balance" sequence="90" groups="mos_approvals.group_mos_finance_manager,mos_core.group_mos_admin,mos_payables.group_mos_ap_clerk"/>
+    <record id="view_mos_supplier_invoice_form_opening" model="ir.ui.view">
+        <field name="name">mos.supplier.invoice.form.opening</field>
+        <field name="model">mos.supplier.invoice</field>
+        <field name="inherit_id" ref="mos_payables.view_mos_supplier_invoice_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet" position="inside">
+                <group invisible="not mos_opening">
+                    <field name="mos_opening" readonly="1"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+    <record id="view_mos_customer_invoice_form_opening" model="ir.ui.view">
+        <field name="name">mos.customer.invoice.form.opening</field>
+        <field name="model">mos.customer.invoice</field>
+        <field name="inherit_id" ref="mos_sales.view_mos_customer_invoice_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet" position="inside">
+                <group invisible="not mos_opening">
+                    <field name="mos_opening" readonly="1"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
 </odoo>
