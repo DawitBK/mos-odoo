@@ -22,7 +22,7 @@ class MosCustomerStatement(models.TransientModel):
         customer = self.customer_id.commercial_partner_id
         Invoice, Receipt, Credit = (self.env[m].sudo() for m in ('mos.customer.invoice', 'mos.receipt', 'mos.credit.note'))
         invoices = Invoice.search([('customer_id', '=', customer.id)])
-        receipts = Receipt.search([('customer_id', '=', customer.id)])
+        receipts = Receipt.search([('customer_id', '=', customer.id), ('state', '=', 'posted')])  # a bounced or reversed receipt settled nothing
         credits = Credit.search([('customer_id', '=', customer.id), ('state', '=', 'posted')])
         opening = (
             sum(invoices.filtered(lambda i: i.date < self.date_from).mapped('gross_amount'))

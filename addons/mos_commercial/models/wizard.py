@@ -20,6 +20,7 @@ class MosCommercialWizard(models.TransientModel):
         ('res.partner', 'action_suspend_customer'),
         ('mos.customer.return', 'action_decide_restock'),
         ('mos.customer.return', 'action_decide_scrap'),
+        ('mos.customer.return', 'action_decide_downgrade'),
     }
 
     def action_confirm(self):
@@ -66,6 +67,9 @@ class MosCustomerReturnUi(models.Model):
 
     def action_decide_restock(self, note=''):
         return self.action_decide('restock', note)
+
+    def action_decide_downgrade(self, note=''):
+        return self.action_decide('downgrade', note)
 
     def action_decide_scrap(self, note=''):
         return self.action_decide('scrap', note)

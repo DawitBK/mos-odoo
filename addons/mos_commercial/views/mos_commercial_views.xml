@@ -16,6 +16,12 @@
                             <field name="mos_customer_held_by_id" invisible="not mos_customer_held_by_id"/>
                             <field name="mos_credit_limit" readonly="1"/>
                         </group>
+                        <group>
+                            <field name="mos_payment_condition"/>
+                            <field name="mos_customer_terms_days"/>
+                            <field name="mos_overdue_block_days"/>
+                            <field name="mos_credit_hold"/>
+                        </group>
                     </group>
                     <button name="action_approve_customer" type="object" string="Approve customer" class="btn-primary" invisible="mos_customer_state != 'draft'"/>
                     <button name="action_commercial_ui" type="object" string="Reject customer" context="{'mos_method': 'action_reject_customer', 'mos_title': 'Why is the customer rejected?'}" invisible="mos_customer_state != 'draft'"/>
@@ -146,6 +152,8 @@
                         <group>
                             <field name="reason_id"/>
                             <field name="note"/>
+                            <field name="evidence" filename="evidence_name" readonly="state != 'draft'"/>
+                            <field name="evidence_name" invisible="1"/>
                             <field name="return_id"/>
                             <field name="requested_by_id"/>
                             <field name="posted_by_id"/>
@@ -176,6 +184,7 @@
                 <header>
                     <button name="action_receive" string="Receive into quarantine" type="object" class="btn-primary" invisible="state != 'draft'"/>
                     <button name="action_commercial_ui" string="Restock" type="object" class="btn-primary" context="{'mos_method': 'action_decide_restock', 'mos_title': 'Restock the goods'}" invisible="state != 'received'"/>
+                    <button name="action_commercial_ui" string="Downgrade" type="object" context="{'mos_method': 'action_decide_downgrade', 'mos_title': 'Downgrade the goods'}" invisible="state != 'received' or not downgrade_product_id"/>
                     <button name="action_commercial_ui" string="Scrap" type="object" context="{'mos_method': 'action_decide_scrap', 'mos_title': 'Scrap the goods'}" invisible="state != 'received'"/>
                     <button name="action_credit" string="Draft the credit note" type="object" invisible="state != 'decided' or credit_note_id"/>
                     <button name="action_cancel" string="Cancel" type="object" invisible="state != 'draft'"/>
@@ -196,6 +205,7 @@
                             <field name="note"/>
                             <field name="received_by_id"/>
                             <field name="decided_by_id"/>
+                            <field name="downgrade_product_id" readonly="state not in ('draft', 'received')" options="{'no_create': True}"/>
                             <field name="decision"/>
                             <field name="credit_note_id"/>
                         </group>

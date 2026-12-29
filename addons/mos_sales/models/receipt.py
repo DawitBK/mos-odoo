@@ -16,6 +16,9 @@ class MosReceipt(models.Model):
     name = fields.Char(readonly=True, copy=False, default='New')
     customer_id = fields.Many2one('res.partner', required=True)
     invoice_id = fields.Many2one('mos.customer.invoice', domain="[('balance', '>', 0)]", help='Leave empty for an advance (cash before delivery).')
+    sale_id = fields.Many2one('sale.order', string='Deposit for order', help='The order this deposit was paid for. It is set off against the invoices of that order as they are raised (FR-SAL-013).')
+    allocation_ids = fields.One2many('mos.receipt.allocation', 'receipt_id', string='Set off against')
+    unallocated = fields.Float(compute='_compute_unallocated', string='Not yet set off', help='The part of an advance that no invoice has used yet.')
     amount = fields.Float(required=True)
     date = fields.Date(default=fields.Date.context_today)
     method = fields.Selection([('cash', 'Cash'), ('transfer', 'Bank transfer'), ('cheque', 'Cheque'), ('wallet', 'Mobile money')], required=True, default='cash')
@@ -26,6 +29,34 @@ class MosReceipt(models.Model):
     reversed_by_id = fields.Many2one('res.users', readonly=True)
     reversed_on = fields.Date(readonly=True)
     reverse_reason = fields.Char(readonly=True)
+
+    @api.depends('amount', 'invoice_id', 'state', 'allocation_ids.amount')
+    def _compute_unallocated(self):
+        for receipt in self:
+            open_advance = receipt.state == 'posted' and not receipt.invoice_id
+            receipt.unallocated = round(receipt.amount - sum(receipt.allocation_ids.mapped('amount')), 2) if open_advance else 0.0
+
+    def _mos_allocate_to(self, invoices):
+        """Set these advances off against the invoices, oldest first, until either runs out."""
+        for receipt in self.sudo().sorted('id'):
+            for invoice in invoices.sudo().filtered(lambda i: i.customer_id == receipt.customer_id and i.balance > 0.005).sorted('id'):
+                amount = round(min(receipt.unallocated, invoice.balance), 2)
+                if amount <= 0.005:
+                    break
+                self.env['mos.receipt.allocation'].sudo().create({'receipt_id': receipt.id, 'invoice_id': invoice.id, 'amount': amount})
+                self.env['mos.audit.event'].record('advance_allocated', receipt, f'{receipt.name}: {amount} to {invoice.name}')
+
+    def action_allocate(self):
+        """Set an advance off against the open invoices of the customer, oldest first."""
+        if not self.env.user.has_group('mos_sales.group_mos_sales_cashier') and not self.env.user.has_group('mos_core.group_mos_admin'):
+            raise UserError(self.env._('Only a cashier can set an advance off against invoices.'))
+        for receipt in self:
+            if receipt.unallocated <= 0.005:
+                raise UserError(self.env._('Nothing of this receipt is left to set off.'))
+            open_invoices = self.env['mos.customer.invoice'].sudo().search([('customer_id', '=', receipt.customer_id.id), ('balance', '>', 0.005)], order='id')
+            if not open_invoices:
+                raise UserError(self.env._('%s has no unpaid invoice.', receipt.customer_id.display_name))
+            receipt._mos_allocate_to(open_invoices)
 
     def action_reverse(self, reason=''):
         """A receipt that was wrong, or a cheque that bounced: the invoice owes the money again and the customer's balance rises (E55, FR-SAL-008).
@@ -56,6 +87,9 @@ class MosReceipt(models.Model):
                     raise UserError(self.env._('That invoice belongs to another customer.'))
                 if vals['amount'] > invoice.balance + 0.005:
                     raise UserError(self.env._('The receipt is more than the %s still owed on the invoice; record the rest as an advance.', invoice.balance))
+            order = self.env['sale.order'].sudo().browse(vals.get('sale_id'))
+            if order and (invoice or order.partner_id.commercial_partner_id.id != vals['customer_id']):
+                raise UserError(self.env._('A deposit is paid by the customer of its order, and not against an invoice.'))
             if vals.get('method', 'cash') == 'cash':
                 session = self.env['mos.cash.session'].search([('user_id', '=', self.env.uid), ('state', '=', 'open')], limit=1)
                 if not session:
@@ -64,6 +98,29 @@ class MosReceipt(models.Model):
             if vals.get('name', 'New') == 'New':
                 vals['name'] = self.env['ir.sequence'].next_by_code('mos.receipt')
         return super().create(vals_list)
+
+
+class MosReceiptAllocation(models.Model):
+    """The part of an advance that settles one invoice. Never changed: reversing the receipt undoes it."""
+
+    _name = 'mos.receipt.allocation'
+    _description = 'MOS advance set off against an invoice'
+    _order = 'id'
+
+    receipt_id = fields.Many2one('mos.receipt', required=True, ondelete='restrict', index=True)
+    invoice_id = fields.Many2one('mos.customer.invoice', required=True, ondelete='restrict', index=True)
+    date = fields.Date(default=fields.Date.context_today, readonly=True)
+    amount = fields.Float(required=True)
+
+    _positive = models.Constraint('CHECK(amount > 0)', 'An advance is set off for more than zero.')
+
+    def write(self, vals):
+        raise UserError(self.env._('A set-off cannot be changed: reverse the receipt instead.'))
+
+    def unlink(self):
+        if self.env.context.get('module'):  # uninstall
+            return super().unlink()
+        raise UserError(self.env._('A set-off cannot be changed: reverse the receipt instead.'))
 
 
 class MosCashSession(models.Model):
