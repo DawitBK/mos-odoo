@@ -56,6 +56,7 @@ class TestGatePlus(TransactionCase):
 
     # -- posts and weighbridges --------------------------------------------------------------------------------------
     def test_ticket_numbers_come_from_the_weighbridge_and_weights_must_fit_the_scale(self):
+        """FR-GATE-009."""
         visit = self._visit('GP-1', self._order(), gate_post_id=self.post.id, weighbridge_id=self.bridge.id)
         visit.action_start_weighing()
         ticket = visit.ticket_id
@@ -113,6 +114,7 @@ class TestGatePlus(TransactionCase):
 
     # -- tolerance ---------------------------------------------------------------------------------------------------
     def test_weight_beyond_the_tolerance_opens_an_incident_and_can_block_the_exit(self):
+        """FR-GATE-012."""
         self.env['mos.gate.tolerance'].create({'purpose': 'inbound_po', 'pct': 5.0, 'action': 'warn'})
         self.env['mos.gate.tolerance'].create({'purpose': 'inbound_po', 'product_id': self.wheat.id, 'pct': 2.0, 'action': 'block'})
         order = self._order(qty=30000.0)
@@ -130,6 +132,7 @@ class TestGatePlus(TransactionCase):
         self.assertFalse(visit.tolerance_blocked)
 
     def test_weight_inside_the_tolerance_is_quiet(self):
+        """FR-GATE-012."""
         self.env['mos.gate.tolerance'].create({'pct': 5.0})
         visit = self._visit('GP-8', self._order(qty=35500.0))
         ticket = self._weighed(visit)
@@ -209,6 +212,7 @@ class TestGatePlus(TransactionCase):
 
     # -- weight basis and the register ---------------------------------------------------------------------------------
     def test_the_supplier_decides_which_weight_is_paid(self):
+        """FR-GATE-015."""
         self.supplier.mos_weight_basis = 'lower'
         visit = self._visit('GP-11', self._order(), declared_qty=34000.0)
         self.assertEqual(visit.weight_basis, 'lower')

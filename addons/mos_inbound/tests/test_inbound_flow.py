@@ -136,6 +136,7 @@ class TestInboundFlow(TransactionCase):
         self.assertEqual(ticket.state, 'posted')
 
     def test_posted_ticket_is_immutable_and_reweigh_supersedes(self):
+        """FR-GATE-014."""
         visit = self._visit_weighed()
         ticket = visit.ticket_id
         with self.assertRaises(UserError):

@@ -46,6 +46,7 @@ class TestGateControls(TransactionCase):
 
     # -- watch list ---------------------------------------------------------------------------------
     def test_blacklist_blocks_and_warns(self):
+        """FR-GATE-002."""
         self.env['mos.gate.blacklist'].create({'kind': 'plate', 'value': ' bad-1 ', 'severity': 'block', 'reason': 'Tampered seals'})
         self.env['mos.gate.blacklist'].create({'kind': 'driver', 'value': 'Abebe', 'severity': 'warn', 'reason': 'Late twice'})
         with self.assertRaises(UserError):
@@ -63,6 +64,7 @@ class TestGateControls(TransactionCase):
 
     # -- shifts ----------------------------------------------------------------------------------------
     def test_shift_required_when_policy_is_on(self):
+        """FR-GATE-003."""
         self.env['ir.config_parameter'].sudo().set_str('mos_gate.require_shift', 'True')
         with self.assertRaises(UserError):
             self._visit('SH-1')
@@ -85,6 +87,7 @@ class TestGateControls(TransactionCase):
 
     # -- exit pass ---------------------------------------------------------------------------------------
     def test_exit_pass_code_and_scan(self):
+        """FR-GATE-018."""
         visit = self._visit('EX-1')
         self._weigh(visit, 40000.0, 14000.0)
         self._clear(visit)
@@ -110,6 +113,7 @@ class TestGateControls(TransactionCase):
 
     # -- stored tare, overload, deviation ---------------------------------------------------------------
     def test_tare_is_stored_after_posting_and_reused_outbound(self):
+        """FR-GATE-013."""
         visit = self._visit('TR-1')
         self._weigh(visit, 40000.0, 14000.0)
         vehicle = self.env['mos.gate.vehicle'].for_plate('TR-1')
@@ -130,6 +134,7 @@ class TestGateControls(TransactionCase):
         self.assertEqual(self.env['mos.gate.vehicle'].for_plate('TR-1').stored_tare, 14000.0, 'a stored tare is not re-stored')
 
     def test_stored_tare_refused_when_missing_or_stale(self):
+        """FR-GATE-013."""
         out = self._visit('TR-2', purpose='outbound_do')
         out.action_start_weighing()
         with self.assertRaises(UserError):
@@ -174,6 +179,7 @@ class TestGateControls(TransactionCase):
         return self.env['mos.gate.pass'].with_user(self.clerk).create(vals)
 
     def test_material_pass_flow_with_separate_approver(self):
+        """FR-GATE-019."""
         gp = self._pass()
         with self.assertRaises(UserError):
             gp.with_user(self.clerk).action_approve()  # not an approver
