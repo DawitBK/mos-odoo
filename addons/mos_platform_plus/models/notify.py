@@ -1,4 +1,5 @@
 from odoo import api, fields, models
+from odoo.tools import html_escape as esc
 
 
 class MosExceptionDigest(models.AbstractModel):
@@ -27,12 +28,13 @@ class MosExceptionDigest(models.AbstractModel):
         mails = self.env['mail.mail'].sudo()
         for user in exceptions.mapped('assignee_id'):
             email = user.email or user.partner_id.email
-            if not email:
+            today = fields.Date.context_today(user)
+            if not email or user.mos_digest_date == today:
                 continue
             mine = exceptions.filtered(lambda e, u=user: e.assignee_id == u)
             overdue = mine.filtered('overdue')
-            rows = ''.join(f"<li>{'<b>OVERDUE</b> ' if e in overdue else ''}{e.name}: {e.summary} ({e.severity})</li>" for e in mine.sorted(lambda e: (e.overdue is False, e.due_date or fields.Date.today())))
-            mails |= self.env['mail.mail'].sudo().create(
+            rows = ''.join(f"<li>{'<b>OVERDUE</b> ' if e in overdue else ''}{esc(e.name)}: {esc(e.summary)} ({e.severity})</li>" for e in mine.sorted(lambda e: (e.overdue is False, e.due_date or fields.Date.today())))
+            mails |= self.env['mail.mail']._mos_queue(
                 {
                     'subject': self.env._('MOS: %(n)s open exceptions, %(o)s overdue', n=len(mine), o=len(overdue)),
                     'email_to': email,
@@ -40,4 +42,11 @@ class MosExceptionDigest(models.AbstractModel):
                     'auto_delete': True,
                 }
             )
+            user.sudo().mos_digest_date = today
         return mails
+
+
+class ResUsers(models.Model):
+    _inherit = 'res.users'
+
+    mos_digest_date = fields.Date(readonly=True, copy=False, help='The day the last exception digest was queued: one a day, however often the job runs.')

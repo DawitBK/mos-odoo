@@ -279,6 +279,12 @@ class TestPlatformPlus(ProcurementPlusSetup, TransactionCase):
         self.assertIn('Seal broken', mail.body_html)
         self.assertIn('Truck 3 days on site', mail.body_html)
         self.env['ir.config_parameter'].sudo().set_str('mos_platform_plus.digest_enabled', 'True')
+        self.assertEqual(digest._cron_send(), 0, 'one digest a day, however often the job runs')
+        self.manager.sudo().mos_digest_date = False
+        self.env['mos.exception'].create({'kind': 'gate_incident', 'summary': 'Gate <b>2</b> open', 'assignee_id': self.manager.id})
+        again = digest._send().filtered(lambda m: m.email_to == 'manager@example.test')
+        self.assertIn('Gate &lt;b&gt;2&lt;/b&gt; open', again.body_html)
+        self.manager.sudo().mos_digest_date = False
         self.assertGreaterEqual(digest._cron_send(), 1)
 
     def test_balance_separates_adjustments_and_keeps_a_history(self):

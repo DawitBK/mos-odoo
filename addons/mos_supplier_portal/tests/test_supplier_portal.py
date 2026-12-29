@@ -143,6 +143,19 @@ class TestSupplierPortal(ProcurementPlusSetup, HttpCase):
         self.assertEqual(page.status_code, 200)
         self.assertIn('Closing balance', page.text)
 
+    def test_the_invitation_is_emailed_only_when_that_is_switched_on(self):
+        newcomer = self.env['res.partner'].create({'name': 'Mailed Grain', 'supplier_rank': 1, 'email': 'hello@mailed.test'})
+
+        def queued():
+            return self.env['mail.mail'].sudo().search([('email_to', '=', 'hello@mailed.test'), ('mos_retry', '=', True)])
+
+        newcomer.with_user(self.manager).mos_portal_invite()
+        self.assertFalse(queued())
+        self.env['ir.config_parameter'].sudo().set_str('mos_supplier_portal.invite_by_email', 'True')
+        url = newcomer.with_user(self.manager).mos_portal_invite()
+        self.assertEqual(len(queued()), 1)
+        self.assertIn(url.split('?')[0], queued().body_html)
+
     def test_a_manager_invites_a_supplier_to_the_portal(self):
         newcomer = self.env['res.partner'].create({'name': 'Newcomer Grain', 'supplier_rank': 1, 'email': 'Sales@Newcomer.Test'})
         with self.assertRaises(UserError):

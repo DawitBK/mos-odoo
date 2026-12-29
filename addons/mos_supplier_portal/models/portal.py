@@ -2,6 +2,7 @@ import base64
 
 from odoo import api, fields, models
 from odoo.exceptions import UserError
+from odoo.tools import html_escape as esc
 
 
 class ResPartner(models.Model):
@@ -32,14 +33,30 @@ class ResPartner(models.Model):
         partner.signup_prepare()
         url = partner._get_signup_url()
         self.env['mos.audit.event'].record('supplier_portal_invited', self, f'{partner.name}: {login}')
+        if self._mos_invite_by_email():
+            self.env['mail.mail']._mos_queue(
+                {
+                    'subject': self.env._('Your supplier portal sign-in'),
+                    'email_to': login,
+                    'body_html': f'<p>{esc(self.env._("Open this link to choose your password:"))}</p><p><a href="{esc(url)}">{esc(url)}</a></p>',
+                    'auto_delete': True,
+                }
+            )
         return url
+
+    def _mos_invite_by_email(self):
+        return self.env['ir.config_parameter'].sudo().get_bool('mos_supplier_portal.invite_by_email', False)
 
     def action_mos_portal_invite(self):
         url = self.mos_portal_invite()
+        if self._mos_invite_by_email():
+            message = self.env._('An invitation e-mail is queued to %(email)s. The link, if you need it: %(url)s', email=self.email, url=url)
+        else:
+            message = self.env._('Send this link to the supplier so they can choose a password: %s', url)
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
-            'params': {'title': self.env._('Portal sign-in ready'), 'message': self.env._('Send this link to the supplier so they can choose a password: %s', url), 'sticky': True, 'type': 'success'},
+            'params': {'title': self.env._('Portal sign-in ready'), 'message': message, 'sticky': True, 'type': 'success'},
         }
 
 
