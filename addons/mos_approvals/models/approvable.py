@@ -110,6 +110,15 @@ class MosApprovable(models.AbstractModel):
         for doc in self:
             if doc._mos_approval_required() and doc.mos_approval_state != 'approved':
                 raise UserError(self.env._('%s needs approval first: submit it for approval.', doc.display_name))
+            approved = doc.mos_approval_request_id.sudo().amount
+            if doc._mos_approval_required() and doc._mos_approval_amount() > approved + 0.01:
+                raise UserError(self.env._('%(doc)s was approved for %(approved).2f and is now %(amount).2f: submit it for approval again.', doc=doc.display_name, approved=approved, amount=doc._mos_approval_amount()))
+
+    def _mos_void_approval(self, reason):
+        """The content that was approved has changed, so the approval no longer covers it. The closed request stays in the history."""
+        for doc in self.filtered(lambda d: d.mos_approval_state == 'approved'):
+            doc.sudo().with_context(mos_approval_internal=True).write({'mos_approval_state': 'none'})
+            self.env['mos.audit.event'].record('approval_void', doc, f'{doc.display_name}: {reason}')
 
     def _mos_approval_done(self, request):
         self.sudo().write({'mos_approval_state': 'approved'})

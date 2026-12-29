@@ -65,4 +65,6 @@ class MosApprovalDelegation(models.Model):
         steps = self.env['mos.approval.step'].sudo().search([('state', '=', 'pending')])
         for step in steps.with_context(mos_approval_internal=True):
             eligible = step._eligible_users()
-            step.write({'eligible_user_ids': [(6, 0, (eligible | self.delegates_of(eligible, step.request_id) | (step.eligible_user_ids & eligible)).ids)]})
+            fallback = step.eligible_user_ids if step.escalated else self.env['res.users']  # an escalated step keeps the people it was escalated to
+            allowed = (eligible | self.delegates_of(eligible, step.request_id) | fallback) - step._excluded_users()
+            step.write({'eligible_user_ids': [(6, 0, allowed.ids)]})

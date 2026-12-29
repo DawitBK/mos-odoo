@@ -196,17 +196,25 @@ class MosApprovalStep(models.Model):
         request = request or self.request_id
         siblings = siblings if siblings is not None else request.step_ids
         users = self.env['res.users'].sudo().search([('all_group_ids', 'in', self.group_id.ids), ('share', '=', False)])
+        return users - self._excluded_users(request, siblings)
+
+    def _excluded_users(self, request=None, siblings=None):
+        """The people segregation of duties keeps out of this decision, whatever route they come by: their own role, a delegation
+        or the escalation of a late step (FR-PLT-028)."""
+        self.ensure_one()
+        request = request or self.request_id
+        siblings = siblings if siblings is not None else request.step_ids
         document = request._document()
         excluded = request.requester_id | (document.create_uid if document else self.env['res.users'])
         excluded |= siblings.filtered(lambda s: s.state == 'approved').mapped('decided_by_id')
         if document and hasattr(document, '_mos_approval_excluded_users'):
             excluded |= document._mos_approval_excluded_users()  # e.g. the analyst who entered the results being conceded
-        return users - excluded
+        return excluded
 
     def _activate(self):
         self.ensure_one()
         eligible = self._eligible_users()
-        delegates = self.env['mos.approval.delegation'].sudo().delegates_of(eligible, self.request_id)
+        delegates = self.env['mos.approval.delegation'].sudo().delegates_of(eligible, self.request_id) - self._excluded_users()
         self.write(
             {
                 'state': 'pending',
@@ -227,11 +235,12 @@ class MosApprovalStep(models.Model):
         self.ensure_one()
         if self.state != 'pending':
             return False, False
+        if user in self._excluded_users():
+            return False, False
         eligible = self._eligible_users()
         if self.escalated:
             # After escalation the fallback role may decide too (it was added to eligible_user_ids), still minus segregation of duties.
-            earlier = self.request_id.step_ids.filtered(lambda s: s.state == 'approved').mapped('decided_by_id')
-            eligible |= self.eligible_user_ids - self.request_id.requester_id - earlier
+            eligible |= self.eligible_user_ids
         if user in eligible:
             return True, False
         for delegator in self.env['mos.approval.delegation'].sudo().delegators_of(user, self.request_id) & eligible:
@@ -307,7 +316,7 @@ class MosApprovalStep(models.Model):
         for step in late.with_context(mos_approval_internal=True):
             extra = self.env['res.users']
             if step.fallback_group_id:
-                extra = self.env['res.users'].sudo().search([('all_group_ids', 'in', step.fallback_group_id.ids), ('share', '=', False)]) - step.request_id.requester_id
+                extra = self.env['res.users'].sudo().search([('all_group_ids', 'in', step.fallback_group_id.ids), ('share', '=', False)]) - step._excluded_users()
             step.write({'escalated': True, 'eligible_user_ids': [(4, u.id) for u in extra]})
             step.request_id.message_post(body=self.env._('Stage %s is overdue and has been escalated.', step.sequence))
             for user in extra | step.eligible_user_ids:
